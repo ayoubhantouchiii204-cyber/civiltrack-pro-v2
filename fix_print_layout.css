@@ -1,0 +1,13 @@
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  #root, .flex-1, main, div {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+}

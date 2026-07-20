@@ -1,0 +1,461 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .scrollbar-hide {
+    /* IE and Edge */
+    -ms-overflow-style: none;
+    /* Firefox */
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 1.5cm;
+  }
+  
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  /* Force elements to not break across pages if possible */
+  tr, img, h1, h2, h3, .avoid-page-break {
+    page-break-inside: avoid;
+  }
+}
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  #root, .flex-1, main {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+}
+
+@media print {
+  /* Hide specific top-level siblings when isolated printing */
+  body.print-isolated #report-content [id^="section-"]:not(.isolated-target):not(:has(.isolated-target)),
+  body.print-isolated #photos-content [id^="report-group-"]:not(.isolated-target):not(:has(.isolated-target)) {
+    display: none !important;
+  }
+
+  /* Modal print adjustments */
+  body.print-modal #report-content {
+    display: none !important;
+  }
+  
+  .print-page-break {
+    page-break-before: always;
+  }
+}
+
+@media print {
+  @page {
+    @bottom-right {
+      content: "Page " counter(page);
+    }
+  }
+}
+
+@media print {
+  aside, header {
+    display: none !important;
+  }
+}
+
+@media print {
+  body.print-isolated > *:not(.isolated-target) {
+    display: none !important;
+  }
+  body.print-isolated .isolated-target {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+@layer base {
+  html {
+    transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+  }
+  body {
+    transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 dark:bg-dark-bg text-slate-900 dark:text-dark-text-primary;
+  }
+}
+
+@layer base {
+  :root {
+    --chart-grid: #e2e8f0;
+    --chart-text: #64748b;
+    --chart-tooltip-bg: #ffffff;
+    --chart-tooltip-border: #e2e8f0;
+    --chart-tooltip-text: #0f172a;
+  }
+  html.dark {
+    --chart-grid: #3A3A3A;
+    --chart-text: #A8A8A8;
+    --chart-tooltip-bg: #242424;
+    --chart-tooltip-border: #3A3A3A;
+    --chart-tooltip-text: #F5F5F5;
+  }
+}
+
+@layer base {
+  html.dark .gantt {
+    /* Overrides for gantt-task-react in dark mode */
+    --gantt-text-color: #F5F5F5 !important;
+    --gantt-bg-color: #1E1E1E !important;
+  }
+  html.dark ._3_1PZ, html.dark ._3dKxc, html.dark ._3O-hU {
+    background-color: #1E1E1E !important;
+    color: #F5F5F5 !important;
+  }
+  html.dark ._1npiw {
+    stroke: #3A3A3A !important;
+  }
+  html.dark ._2eZzQ {
+    fill: #1E1E1E !important;
+  }
+  html.dark ._3eWLr {
+    fill: #A8A8A8 !important;
+  }
+  html.dark ._3sE-O {
+    fill: #F5F5F5 !important;
+  }
+}
+
+@layer base {
+  html.dark .gantt-container {
+    background-color: var(--dark-surface, #1E1E1E) !important;
+  }
+  html.dark .gantt-container svg {
+    background-color: #1E1E1E !important;
+  }
+  html.dark .gantt-container svg rect {
+    fill: #1E1E1E;
+  }
+  html.dark .gantt-container svg text {
+    fill: #F5F5F5;
+  }
+  html.dark .gantt-container svg line {
+    stroke: #3A3A3A;
+  }
+  /* Some rects are the task bars, we don't want to override those! */
+  html.dark .gantt-container svg .bar-wrapper rect {
+    fill: inherit; /* or keep the style attributes */
+  }
+}
+
+
+
+@layer components {
+  /* Cards and Panels */
+  .theme-card {
+    @apply bg-white dark:bg-[#1E1E1E] border-[1.5px] border-slate-200 dark:border-[#404040] rounded-[16px];
+    box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    transition: all 0.2s ease;
+  }
+  html.dark .theme-card {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+  }
+  
+  .theme-card:hover {
+    @apply border-slate-300 dark:border-[#5A5A5A];
+    box-shadow: 0 0 0 1px rgba(59,130,246,0.15), 0 4px 12px rgba(0,0,0,0.1);
+  }
+  html.dark .theme-card:hover {
+    box-shadow: 0 0 0 1px rgba(59,130,246,0.15), 0 4px 12px rgba(0,0,0,0.25);
+  }
+  
+  .theme-card:active {
+  }
+  
+  .theme-card.selected,
+  .theme-card.active,
+  .theme-card:focus-within {
+    @apply border-blue-500 dark:border-[#3B82F6];
+    box-shadow: 0 0 12px rgba(59,130,246,0.2), 0 10px 28px rgba(0,0,0,0.15);
+  }
+  html.dark .theme-card.selected,
+  html.dark .theme-card.active,
+  html.dark .theme-card:focus-within {
+    box-shadow: 0 0 12px rgba(59,130,246,0.25), 0 10px 28px rgba(0,0,0,0.35);
+  }
+
+  /* Section Containers */
+  .theme-section {
+    @apply bg-white dark:bg-[#1E1E1E] border-[1.5px] border-slate-200 dark:border-[#404040] p-6 rounded-[16px];
+    box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    transition: all 0.2s ease;
+  }
+  html.dark .theme-section {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+  }
+  
+  .theme-section:hover {
+    @apply border-slate-300 dark:border-[#5A5A5A];
+    box-shadow: 0 0 0 1px rgba(59,130,246,0.15), 0 4px 12px rgba(0,0,0,0.1);
+  }
+  html.dark .theme-section:hover {
+    box-shadow: 0 0 0 1px rgba(59,130,246,0.15), 0 4px 12px rgba(0,0,0,0.25);
+  }
+  
+  .theme-section:active {
+  }
+
+  /* Inputs and Dropdowns */
+  .theme-input {
+    @apply bg-slate-50 dark:bg-[#252525] border-[1.5px] border-slate-200 dark:border-[#505050] text-slate-900 dark:text-[#F5F5F5] placeholder-slate-400 dark:placeholder-[#A1A1AA] rounded-lg px-3 py-2;
+    transition: all 0.25s ease;
+    outline: none;
+  }
+  .theme-input:hover {
+    @apply border-slate-300 dark:border-[#5A5A5A];
+  }
+  .theme-input:focus,
+  .theme-input:focus-within {
+    @apply border-blue-500 dark:border-[#3B82F6];
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
+  }
+
+  /* Modals */
+  .theme-dialog {
+    @apply bg-white dark:bg-[#232323] border-[1.5px] border-slate-200 dark:border-[#4B5563] rounded-[20px];
+    box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+    transition: all 0.25s ease;
+  }
+  html.dark .theme-dialog {
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+  }
+  .theme-dialog:focus-within,
+  .theme-dialog.active {
+    box-shadow: 0 0 12px rgba(59,130,246,0.15), 0 20px 60px rgba(0,0,0,0.25);
+  }
+  html.dark .theme-dialog:focus-within,
+  html.dark .theme-dialog.active {
+    box-shadow: 0 0 12px rgba(59,130,246,0.25), 0 20px 60px rgba(0,0,0,0.45);
+  }
+
+  
+  /* Buttons */
+  button, 
+  [role="button"],
+  a[class*="bg-blue-"], 
+  a[class*="bg-indigo-"] {
+    transition: all 0.25s ease;
+  }
+
+  /* Hover states */
+  button:hover, 
+  [role="button"]:hover,
+  a[class*="bg-blue-"]:hover,
+  a[class*="bg-indigo-"]:hover {
+    filter: brightness(1.05);
+  }
+
+  /* Special hover for typical action buttons using attribute selectors to avoid Tailwind compiler warnings */
+  button[class*="bg-blue-"]:hover, 
+  button[class*="bg-indigo-"]:hover, 
+  button[class*="bg-green-"]:hover {
+    box-shadow: 0 0 12px rgba(59,130,246,0.3), 0 4px 12px rgba(59,130,246,0.2);
+  }
+
+  button:not([class*="bg-blue-"]):not([class*="bg-indigo-"]):not([class*="bg-green-"]):not([class*="bg-transparent"]):hover {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  
+  html.dark button:not([class*="bg-blue-"]):not([class*="bg-indigo-"]):not([class*="bg-green-"]):not([class*="bg-transparent"]):hover {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+
+  /* Pressed state for all interactive buttons */
+  button:active, 
+  [role="button"]:active,
+  a[class*="bg-blue-"]:active,
+  a[class*="bg-indigo-"]:active {
+    box-shadow: none !important;
+    transition: all 120ms ease;
+  }
+
+}
+@layer base {
+  html.dark body {
+    scrollbar-color: #5A5A5A #1F1F1F;
+  }
+  
+  html.dark ::-webkit-scrollbar-track {
+    background: #1F1F1F;
+  }
+  
+  html.dark ::-webkit-scrollbar-thumb {
+    background: #5A5A5A;
+    border-radius: 4px;
+  }
+  
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #7A7A7A;
+  }
+
+  /* Global input styling override for dark mode */
+  html.dark input[type="text"], 
+  html.dark input[type="email"], 
+  html.dark input[type="password"], 
+  html.dark input[type="number"], 
+  html.dark input[type="date"], 
+  html.dark input[type="search"], 
+  html.dark textarea, 
+  html.dark select {
+    background-color: #2A2A2A !important;
+    border-color: #4A4A4A !important;
+    color: #FFFFFF !important;
+    color-scheme: dark !important;
+  }
+
+  html.dark input[type="text"]::placeholder, 
+  html.dark input[type="email"]::placeholder, 
+  html.dark input[type="password"]::placeholder, 
+  html.dark input[type="number"]::placeholder, 
+  html.dark input[type="date"]::placeholder, 
+  html.dark input[type="search"]::placeholder, 
+  html.dark textarea::placeholder {
+    color: #9CA3AF !important;
+    opacity: 1 !important;
+  }
+
+  html.dark input[type="text"]:hover:not(:disabled), 
+  html.dark input[type="email"]:hover:not(:disabled), 
+  html.dark input[type="password"]:hover:not(:disabled), 
+  html.dark input[type="number"]:hover:not(:disabled), 
+  html.dark input[type="date"]:hover:not(:disabled), 
+  html.dark input[type="search"]:hover:not(:disabled), 
+  html.dark textarea:hover:not(:disabled), 
+  html.dark select:hover:not(:disabled) {
+    border-color: #6B7280 !important;
+  }
+
+  html.dark input[type="text"]:focus, 
+  html.dark input[type="email"]:focus, 
+  html.dark input[type="password"]:focus, 
+  html.dark input[type="number"]:focus, 
+  html.dark input[type="date"]:focus, 
+  html.dark input[type="search"]:focus, 
+  html.dark textarea:focus, 
+  html.dark select:focus {
+    border-color: #3B82F6 !important;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15) !important;
+    outline: none !important;
+  }
+
+  html.dark input[type="text"]:disabled, 
+  html.dark input[type="email"]:disabled, 
+  html.dark input[type="password"]:disabled, 
+  html.dark input[type="number"]:disabled, 
+  html.dark input[type="date"]:disabled, 
+  html.dark input[type="search"]:disabled, 
+  html.dark textarea:disabled, 
+  html.dark select:disabled {
+    background-color: #202020 !important;
+    color: #6B7280 !important;
+    border-color: #303030 !important;
+  }
+
+  html.dark select option {
+    background-color: #252525 !important;
+    color: #FFFFFF !important;
+  }
+  
+  html.dark select option:checked {
+    background-color: #3B82F6 !important;
+    color: #FFFFFF !important;
+  }
+
+  /* Labels */
+  html.dark label {
+    color: #E5E7EB !important;
+  }
+  
+  /* Make sure checkboxes aren't broken by border-color */
+  html.dark input[type="checkbox"] {
+    background-color: #2A2A2A;
+    border-color: #4A4A4A;
+  }
+  
+  /* Overrides for theme-card and theme-dialog */
+  html.dark .theme-card {
+    background-color: #252525 !important;
+  }
+  html.dark .theme-dialog,
+  html.dark .fixed > div > .bg-white {
+    background-color: #1E1E1E !important;
+  }
+}
+@layer base {
+  /* Catch all text-like inputs */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="file"]):not([type="range"]),
+  html.dark textarea,
+  html.dark select {
+    background-color: #2A2A2A !important;
+    border-color: #4A4A4A !important;
+    color: #FFFFFF !important;
+    color-scheme: dark !important;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="file"]):not([type="range"])::placeholder,
+  html.dark textarea::placeholder {
+    color: #9CA3AF !important;
+    opacity: 1 !important;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="file"]):not([type="range"]):hover:not(:disabled),
+  html.dark textarea:hover:not(:disabled),
+  html.dark select:hover:not(:disabled) {
+    border-color: #6B7280 !important;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="file"]):not([type="range"]):focus,
+  html.dark textarea:focus,
+  html.dark select:focus {
+    border-color: #3B82F6 !important;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15) !important;
+    outline: none !important;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="file"]):not([type="range"]):disabled,
+  html.dark textarea:disabled,
+  html.dark select:disabled {
+    background-color: #202020 !important;
+    color: #6B7280 !important;
+    border-color: #303030 !important;
+  }
+}
+@layer base {
+  html.dark ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+}
