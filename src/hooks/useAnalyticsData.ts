@@ -214,7 +214,13 @@ export function useAnalyticsData(projectId: number | 'all', period: PeriodType, 
 
            // Check delay
            const end = new Date(t.endDate || t.end).getTime();
-           if (prog < 100 && end < nowTime) {
+           let isDelayed = prog < 100 && end < nowTime;
+           const proj = targetProjects.find((p: any) => p.id === t.projectId);
+           if (isDelayed && proj?.suspensionDate && !proj?.resumptionDate) {
+               const susTime = new Date(proj.suspensionDate).getTime();
+               if (end >= susTime) isDelayed = false;
+           }
+           if (isDelayed) {
               delayedTasks++;
            }
         });

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-type Language = 'fr' | 'en' | 'ar';
+type Language = 'fr' | 'en';
 type Theme = 'light' | 'dark' | 'auto';
 
 interface SettingsContextType {
@@ -14,7 +14,7 @@ interface SettingsContextType {
   setAutoBackupInterval: (interval: number) => void;
   notificationSounds: boolean;
   setNotificationSounds: (enabled: boolean) => void;
-  t: (key: string) => string;
+  t: (key: string, fallback?: string) => string;
 }
 
 const translations = {
@@ -42,11 +42,38 @@ const translations = {
     'nav.photos': 'Photos',
     'nav.notifications': 'Notifications',
     'nav.stakeholders': 'Intervenants',
-    'nav.ai': 'Assistant IA',
     'nav.files': 'Documents',
     'nav.settings': 'Paramètres',
     'nav.about': 'À propos',
+    'nav.docs': 'Documentation',
     'nav.logout': 'Déconnexion',
+    'quickaccess.title': 'Accès Rapide',
+    'quickaccess.boq': 'BPU',
+    'quickaccess.schedule': 'Planning',
+    'quickaccess.reports': 'Rapports',
+    'quickaccess.analytics': 'Analyses',
+    'quickaccess.documents': 'Documents',
+    'quickaccess.photos': 'Photos',
+    'quickaccess.network': 'Réseau',
+    'quickaccess.projects': 'Projets',
+    'quickaccess.empty_title': 'Aucun projet disponible.',
+    'quickaccess.empty_desc': "Veuillez créer un projet avant d'accéder à cette section.",
+        'quickaccess.create_btn': 'Créer un projet',
+        'dashboard.empty_title': 'Aucun projet disponible.',
+    'dashboard.empty_desc': "Veuillez créer un projet afin d'utiliser cette fonctionnalité.",
+        'dashboard.create_btn': 'Créer un projet',
+    'dashboard.recent_photos': 'Photos Récentes',
+    'dashboard.see_all': 'Voir tout',
+    'dashboard.no_recent_photos_title': 'Aucune photo récente',
+    'dashboard.no_recent_photos_desc': 'Les photos ajoutées dans les rapports journaliers apparaîtront ici.',
+    'kpi.physical': 'Avancement Physique',
+    'kpi.financial': 'Avancement Financier',
+    'kpi.tasks_running': 'Tâches en cours',
+    'kpi.tasks_delayed': 'Tâches en retard',
+    'kpi.incidents': 'Incidents ouverts',
+    'kpi.latest_report': 'Dernier rapport',
+    'kpi.no_incidents': 'Aucun incident ouvert.',
+    'kpi.no_reports': 'Aucun rapport disponible.',
   },
   en: {
     'settings.title': 'Settings',
@@ -72,41 +99,38 @@ const translations = {
     'nav.photos': 'Photos',
     'nav.notifications': 'Notifications',
     'nav.stakeholders': 'Stakeholders',
-    'nav.ai': 'AI Assistant',
     'nav.files': 'Documents',
     'nav.settings': 'Settings',
     'nav.about': 'About',
+    'nav.docs': 'Documentation',
     'nav.logout': 'Logout',
-  },
-  ar: {
-    'settings.title': 'الإعدادات',
-    'settings.language': 'اللغة',
-    'settings.appearance': 'المظهر',
-    'settings.lightMode': 'فاتح',
-    'settings.darkMode': 'داكن',
-    'settings.autoMode': 'تلقائي',
-    'settings.backup': 'النسخ الاحتياطي التلقائي',
-    'settings.backupEnabled': 'تمكين النسخ الاحتياطي التلقائي',
-    'settings.backupInterval': 'فترة النسخ الاحتياطي',
-    'settings.backupLast': 'آخر نسخ احتياطي تلقائي',
-    'settings.notifications': 'أصوات الإشعارات',
-    'settings.notificationsEnabled': 'تمكين أصوات الإشعارات',
-    'settings.saved': 'تم حفظ الإعدادات بنجاح.',
-    'nav.dashboard': 'لوحة القيادة',
-    'nav.projects': 'المشاريع',
-    'nav.boq': 'جدول الكميات',
-    'nav.schedule': 'الجدول الزمني',
-    'nav.progress': 'التقدم اليومي',
-    'nav.analytics': 'التحليلات',
-    'nav.reports': 'التقارير',
-    'nav.photos': 'الصور',
-    'nav.notifications': 'الإشعارات',
-    'nav.stakeholders': 'أصحاب المصلحة',
-    'nav.ai': 'المساعد الذكي',
-    'nav.files': 'المستندات',
-    'nav.settings': 'الإعدادات',
-    'nav.about': 'حول',
-    'nav.logout': 'تسجيل الخروج',
+    'quickaccess.title': 'Quick Access',
+    'quickaccess.boq': 'BOQ',
+    'quickaccess.schedule': 'Planning',
+    'quickaccess.reports': 'Reports',
+    'quickaccess.analytics': 'Analytics',
+    'quickaccess.documents': 'Documents',
+    'quickaccess.photos': 'Photos',
+    'quickaccess.network': 'Network',
+        'quickaccess.projects': 'Projects',
+    'quickaccess.empty_title': 'No project available.',
+    'quickaccess.empty_desc': 'Please create a project before accessing this section.',
+    'quickaccess.create_btn': 'Create a project',
+        'dashboard.empty_title': 'No project available.',
+    'dashboard.empty_desc': 'Please create a project to use this feature.',
+        'dashboard.create_btn': 'Create a project',
+    'dashboard.recent_photos': 'Recent Photos',
+    'dashboard.see_all': 'See all',
+    'dashboard.no_recent_photos_title': 'No recent photos',
+    'dashboard.no_recent_photos_desc': 'Photos added in daily reports will appear here.',
+    'kpi.physical': 'Physical Progress',
+    'kpi.financial': 'Financial Progress',
+    'kpi.tasks_running': 'Running Tasks',
+    'kpi.tasks_delayed': 'Delayed Tasks',
+    'kpi.incidents': 'Open Incidents',
+    'kpi.latest_report': 'Latest Report',
+    'kpi.no_incidents': 'No open incidents.',
+    'kpi.no_reports': 'No report available.',
   }
 };
 
@@ -164,7 +188,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
   
   useEffect(() => {
-    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    document.documentElement.dir = 'ltr';
     document.documentElement.lang = language;
   }, [language]);
 
@@ -193,8 +217,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("civiltrack_notifications_sound", String(enabled));
   };
 
-  const t = (key: string) => {
-    return translations[language][key as keyof typeof translations["fr"]] || key;
+  const t = (key: string, fallback?: string) => {
+    return (translations[language] as any)[key] || fallback || key;
   };
 
   return (

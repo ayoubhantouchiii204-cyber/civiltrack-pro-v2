@@ -1,10 +1,14 @@
 import { useSettings } from '../contexts/SettingsContext';
 import React, { useState, useEffect } from 'react';
+import { recalculateProjectDates } from '../utils/dateUtils';
+
+import { triggerNotification } from '../hooks/useNotificationsData';
 import { useAutoSave } from '../contexts/AutoSaveContext';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { ArrowLeft, Save, Trash2, Plus, UploadCloud, CheckCircle2, Image as ImageIcon, AlertTriangle } from 'lucide-react';
+import { MapPickerModal } from '../components/MapPickerModal';
+import { ArrowLeft, Save, Trash2, Plus, UploadCloud, CheckCircle2, Image as ImageIcon, AlertTriangle, MapPin, X } from 'lucide-react';
 
 export function NewProject() {
   const { t } = useSettings();
@@ -13,6 +17,14 @@ export function NewProject() {
   
   const { id } = useParams<{ id: string }>();
   const isEditMode = !!id;
+
+  const [workOrders, setWorkOrders] = useState<any[]>([]);
+  const [showWOModal, setShowWOModal] = useState(false);
+  const [editingWO, setEditingWO] = useState<any>(null);
+  const [woToDelete, setWoToDelete] = useState<any>(null);
+  const [woDeleteError, setWoDeleteError] = useState<string | null>(null);
+  const [woFormData, setWoFormData] = useState({ type: "Ordre d'Arrêt", date: '', orderNumber: '', description: '' });
+  const [woError, setWoError] = useState('');
 
   const [stakeholders, setStakeholders] = useState([
     { id: 1, organizationType: '', customOrganizationType: '', companyName: '', contactPerson: '', position: '', email: '', phone: '', address: '', logo: '', notes: '' }
@@ -31,18 +43,46 @@ export function NewProject() {
     laboratory: '',
     location: '',
     gps: '',
+    coordinates: '',
     serviceOrderDate: '',
+    suspensionDate: '',
+    resumptionDate: '',
     budget: '',
     currency: 'MAD',
   });
   const [duration, setDuration] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const computedEndDate = React.useMemo(() => {
+    if (formData.serviceOrderDate && duration) {
+      const days = parseInt(duration, 10);
+      if (!isNaN(days)) {
+        let totalSuspensionDays = 0;
+        const sortedWOs = [...workOrders].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        let suspensionStart: number | null = null;
+        
+        for (const wo of sortedWOs) {
+          if (wo.type === "Ordre d'Arrêt") {
+            suspensionStart = new Date(wo.date).getTime();
+          } else if (wo.type === "Ordre de Reprise" && suspensionStart !== null) {
+            const resumptionDate = new Date(wo.date).getTime();
+            totalSuspensionDays += Math.floor((resumptionDate - suspensionStart) / (1000 * 3600 * 24));
+            suspensionStart = null;
+          }
+        }
+
+        const start = new Date(formData.serviceOrderDate);
+        start.setDate(start.getDate() + days + totalSuspensionDays);
+        return start.toISOString().split('T')[0];
+      }
+    }
+    return '';
+  }, [formData.serviceOrderDate, duration, workOrders]);
   const { registerAutoSave, markSaved, markSaving, markError } = useAutoSave();
   const [isDirty, setIsDirty] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [projectImage, setProjectImage] = useState<string | null>(null);
   const [contractFile, setContractFile] = useState<any>(null);
+  const [showMapModal, setShowMapModal] = useState(false);
   const [boqFile, setBoqFile] = useState<any>(null);
 
   useEffect(() => {
@@ -69,8 +109,10 @@ export function NewProject() {
               contractAmount: formData.contractAmount ? parseFloat(formData.contractAmount) : 0, 
               rawStartDate: formData.serviceOrderDate, 
               durationDays: duration ? parseInt(duration) : 0, 
-              endDate: endDate || 'N/A' 
+              endDate: computedEndDate || 'N/A',
+              workOrders: workOrders
             };
+            updatedProject = recalculateProjectDates(updatedProject);
             return updatedProject;
           }
           return p;
@@ -92,7 +134,7 @@ export function NewProject() {
       });
       localStorage.setItem('civiltrack_projects', JSON.stringify(cleanedProjects)); window.dispatchEvent(new Event('projectsUpdated')); setIsDirty(false); } catch (e) { console.error('LocalStorage quota exceeded:', e); alert('Erreur : Espace de stockage insuffisant pour sauvegarder le document (limite de 5 Mo dépassée).'); }
     });
-  }, [isDirty, formData, duration, endDate, isEditMode, id]);
+  }, [isDirty, formData, duration, computedEndDate, isEditMode, id, workOrders]);
 
 
   useEffect(() => {
@@ -115,7 +157,10 @@ export function NewProject() {
             laboratory: project.laboratory || '',
             location: project.location || '',
             gps: project.gps || '',
+            coordinates: project.coordinates || '',
             serviceOrderDate: project.serviceOrderDate || '',
+            suspensionDate: project.suspensionDate || '',
+            resumptionDate: project.resumptionDate || '',
             budget: project.rawBudget || '',
             currency: project.currency || 'MAD',
           });
@@ -129,24 +174,15 @@ export function NewProject() {
           if (project.stakeholders && project.stakeholders.length > 0) {
             setStakeholders((project.stakeholders || []).map((s: any) => ({ ...s, logo: typeof s.logo === "string" ? s.logo : "" })));
           }
+          if (project.workOrders) {
+            setWorkOrders(project.workOrders);
+          }
         }
       }
     }
   }, [id, isEditMode]);
 
-  useEffect(() => {
-    if (formData.serviceOrderDate && duration) {
-      const start = new Date(formData.serviceOrderDate);
-      const days = parseInt(duration, 10);
-      if (!isNaN(days)) {
-        start.setDate(start.getDate() + days);
-        // Format to YYYY-MM-DD for input type="date"
-        setEndDate(start.toISOString().split('T')[0]);
-      }
-    } else {
-      setEndDate('');
-    }
-  }, [formData.serviceOrderDate, duration]);
+
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -154,10 +190,93 @@ export function NewProject() {
     setIsDirty(true);
   };
 
+  const validateWOSequence = (wos: any[]) => {
+    const sorted = [...wos].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    let inSuspension = false;
+    let lastSuspensionDate = 0;
+    
+    if (!formData.serviceOrderDate && wos.length > 0) {
+      return "L'ordre de service de démarrage doit être renseigné avant d'ajouter un historique.";
+    }
+    const startDate = formData.serviceOrderDate ? new Date(formData.serviceOrderDate).getTime() : 0;
+    
+    // Check if resumption exists without any suspension at all
+    const hasSuspension = wos.some(w => w.type === "Ordre d'Arrêt");
+    const hasResumption = wos.some(w => w.type === "Ordre de Reprise");
+    if (hasResumption && !hasSuspension) {
+      return "Un Ordre de Reprise nécessite un Ordre d'Arrêt préalable.";
+    }
+
+    for (const wo of sorted) {
+      const woDate = new Date(wo.date).getTime();
+      if (wo.type === "Ordre d'Arrêt") {
+        if (woDate <= startDate) return "La date de l'Ordre d'Arrêt doit être ultérieure à la date de l'Ordre de Service (OS).";
+        if (inSuspension) return "Deux ordres d'arrêt consécutifs ne sont pas autorisés.";
+        inSuspension = true;
+        lastSuspensionDate = woDate;
+      } else if (wo.type === "Ordre de Reprise") {
+        if (!inSuspension) {
+           return "La date de l'Ordre de Reprise doit être ultérieure à la date de l'Ordre d'Arrêt.";
+        }
+        if (woDate <= lastSuspensionDate) {
+           return "La date de l'Ordre de Reprise doit être ultérieure à la date de l'Ordre d'Arrêt.";
+        }
+        inSuspension = false;
+      }
+    }
+    return null;
+  };
+
+  const handleSaveWO = () => {
+    if (!woFormData.date) {
+      setWoError("La date est requise.");
+      return;
+    }
+    
+    let updatedWOs = [...workOrders];
+    if (editingWO) {
+      updatedWOs = updatedWOs.map(w => w.id === editingWO.id ? { ...w, ...woFormData } : w);
+    } else {
+      updatedWOs.push({ id: Date.now().toString(), ...woFormData });
+    }
+    
+    const err = validateWOSequence(updatedWOs);
+    if (err) {
+      setWoError(err);
+      return;
+    }
+    
+    setWorkOrders(updatedWOs);
+    setIsDirty(true);
+    setShowWOModal(false);
+  };
+
+  const handleDeleteWO = (wo: any) => {
+    setWoToDelete(wo);
+    setWoDeleteError(null);
+  };
+
+  const confirmDeleteWO = () => {
+    if (!woToDelete) return;
+    
+    const updatedWOs = workOrders.filter(w => w.id !== woToDelete.id);
+    const err = validateWOSequence(updatedWOs);
+    if (err) {
+      setWoDeleteError(err);
+      return;
+    }
+    
+    setWorkOrders(updatedWOs);
+    setIsDirty(true);
+    setWoToDelete(null);
+  };
+
   const addStakeholder = () => {
     setStakeholders([...stakeholders, { id: Date.now(), organizationType: '', customOrganizationType: '', companyName: '', contactPerson: '', position: '', email: '', phone: '', address: '', logo: '', notes: '' }]);
     setIsDirty(true);
   };
+
+
 
   const [stakeholderToDelete, setStakeholderToDelete] = useState<number | null>(null);
 
@@ -287,8 +406,8 @@ export function NewProject() {
       }
 
       let formattedEndDate = 'N/A';
-      if (endDate) {
-        const date = new Date(endDate);
+      if (computedEndDate) {
+        const date = new Date(computedEndDate);
         if (!isNaN(date.getTime())) {
           const months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
           formattedEndDate = `${months[date.getMonth()]} ${date.getFullYear()}`;
@@ -335,6 +454,7 @@ export function NewProject() {
       if (formData.budget !== undefined) finalProjectData.rawBudget = formData.budget;
       if (formData.currency !== undefined) finalProjectData.currency = formData.currency;
       if (formData.location !== undefined) finalProjectData.location = formData.location;
+      if (formData.coordinates !== undefined) finalProjectData.coordinates = formData.coordinates;
       finalProjectData.startDate = formattedStartDate;
       finalProjectData.endDate = formattedEndDate;
       if (formData.serviceOrderDate !== undefined) finalProjectData.rawStartDate = formData.serviceOrderDate;
@@ -353,7 +473,10 @@ export function NewProject() {
       if (formData.laboratory !== undefined) finalProjectData.laboratory = formData.laboratory;
       if (formData.gps !== undefined) finalProjectData.gps = formData.gps;
       if (formData.serviceOrderDate !== undefined) finalProjectData.serviceOrderDate = formData.serviceOrderDate;
+      if (formData.suspensionDate !== undefined) finalProjectData.suspensionDate = formData.suspensionDate;
+      if (formData.resumptionDate !== undefined) finalProjectData.resumptionDate = formData.resumptionDate;
       if (stakeholders !== undefined) finalProjectData.stakeholders = stakeholders;
+      if (workOrders !== undefined) finalProjectData.workOrders = workOrders;
       if (formData.status !== undefined) finalProjectData.status = formData.status;
       finalProjectData.contractAmount = formData.contractAmount ? parseFloat(formData.contractAmount) : (finalProjectData.contractAmount || 0);
       finalProjectData.durationDays = duration ? parseInt(duration) : (finalProjectData.durationDays || 0);
@@ -442,13 +565,79 @@ export function NewProject() {
       finalProjectData.documents = newDocs;
 
       if (isEditMode) {
-        projects = projects.map((p: any) => String(p.id) === String(finalProjectData.id) ? finalProjectData : p);
+        const oldProject = projects.find((p: any) => String(p.id) === String(finalProjectData.id));
+        const updatedProject = recalculateProjectDates(finalProjectData);
+        projects = projects.map((p: any) => String(p.id) === String(updatedProject.id) ? updatedProject : p);
+        
+        if (oldProject) {
+           if (!oldProject.suspensionDate && updatedProject.suspensionDate) {
+              triggerNotification({
+                 projectId: updatedProject.id,
+                 projectName: updatedProject.name,
+                 contractNumber: updatedProject.contractNumber || '',
+                 category: 'Planning',
+                 title: 'Projet suspendu',
+                 description: `Le projet ${updatedProject.name} a été suspendu le ${new Date(updatedProject.suspensionDate).toLocaleDateString('fr-FR')}.`,
+                 date: new Date().toISOString(),
+                 priority: 'Important',
+                 icon: '⚠️',
+                 details: [],
+                 linkTo: `/app/projects/${updatedProject.id}`
+              });
+           }
+           if (!oldProject.resumptionDate && updatedProject.resumptionDate) {
+              triggerNotification({
+                 projectId: updatedProject.id,
+                 projectName: updatedProject.name,
+                 contractNumber: updatedProject.contractNumber || '',
+                 category: 'Planning',
+                 title: 'Projet repris',
+                 description: `Le projet ${updatedProject.name} a repris le ${new Date(updatedProject.resumptionDate).toLocaleDateString('fr-FR')}. Dates recalculées.`,
+                 date: new Date().toISOString(),
+                 priority: 'Important',
+                 icon: '✅',
+                 details: [],
+                 linkTo: `/app/projects/${updatedProject.id}`
+              });
+           }
+           if (oldProject.duration !== updatedProject.duration || oldProject.serviceOrderDate !== updatedProject.serviceOrderDate) {
+              triggerNotification({
+                 projectId: updatedProject.id,
+                 projectName: updatedProject.name,
+                 contractNumber: updatedProject.contractNumber || '',
+                 category: 'Planning',
+                 title: 'Planning recalculé',
+                 description: `Le planning du projet ${updatedProject.name} a été recalculé suite à des modifications.`,
+                 date: new Date().toISOString(),
+                 priority: 'Information',
+                 icon: '📅',
+                 details: [],
+                 linkTo: `/app/planning?projectId=${updatedProject.id}`
+              });
+           }
+        }
       } else {
-        projects = [finalProjectData, ...projects];
+        const newProj = recalculateProjectDates(finalProjectData);
+        projects = [newProj, ...projects];
       }
 
       localStorage.setItem('civiltrack_projects', JSON.stringify(projects));
       
+      // Trigger notification
+      triggerNotification({
+          projectId: finalProjectData.id,
+          projectName: finalProjectData.name,
+          contractNumber: finalProjectData.contractNumber || '',
+          category: 'Planning',
+          priority: 'Information',
+          icon: isEditMode ? '✏️' : '📁',
+          title: isEditMode ? 'Projet modifié' : 'Projet ajouté',
+          description: `Le projet "${finalProjectData.name}" a été ${isEditMode ? 'modifié' : 'ajouté'} avec succès.`,
+          details: [],
+          date: new Date().toISOString(),
+          linkTo: `/app/projects/${finalProjectData.id}`
+      });
+
       try {
         window.dispatchEvent(new Event('projectsUpdated'));
         window.dispatchEvent(new CustomEvent('projectUpdated', { detail: { projectId: finalProjectData.id } }));
@@ -590,6 +779,19 @@ export function NewProject() {
                 <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Client (Maître d'Ouvrage) <span className="text-red-500">*</span></label>
                 <input name="client" value={formData.client} onChange={handleChange} required type="text" className="w-full theme-input" placeholder="Client" />
               </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-slate-500" />
+                  Coordonnées Géographiques
+                </label>
+                <div className="flex gap-2">
+                  <input name="coordinates" value={formData.coordinates || ''} onChange={handleChange} type="text" className="flex-1 theme-input" placeholder="Exemple: 33.5731, -7.5898" />
+                  <button type="button" onClick={() => setShowMapModal(true)} className="px-4 py-2 bg-slate-100 dark:bg-dark-surface hover:bg-slate-200 dark:hover:bg-dark-border text-slate-700 dark:text-dark-text-secondary rounded-lg text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap">
+                    <MapPin className="w-4 h-4" />
+                    Choose on Map
+                  </button>
+                </div>
+              </div>
 
               <div className="space-y-1.5">
                 <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Montant du marché <span className="text-red-500">*</span></label>
@@ -607,6 +809,87 @@ export function NewProject() {
                 <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Date de l'ordre de service (OS) <span className="text-red-500">*</span></label>
                 <input name="serviceOrderDate" required value={formData.serviceOrderDate} onChange={handleChange} type="date" className="w-full theme-input" />
               </div>
+            </div>
+
+            <div className="mt-8 border-t border-slate-200 dark:border-dark-border pt-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-bold text-slate-800 dark:text-dark-text-primary">Historique des Ordres de Service</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingWO(null);
+                    setWoFormData({ type: workOrders.some(w => w.type === "Ordre d'Arrêt" && !workOrders.some(r => r.type === "Ordre de Reprise" && new Date(r.date) > new Date(w.date))) ? "Ordre de Reprise" : "Ordre d'Arrêt", date: '', orderNumber: '', description: '' });
+                    setWoError('');
+                    setShowWOModal(true);
+                  }}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg text-sm flex items-center gap-2 transition-colors"
+                >
+                  <Plus className="w-4 h-4" /> Ajouter un Ordre de Service
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-dark-border bg-slate-50 dark:bg-dark-surface">
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary w-16">N°</th>
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary">Type</th>
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary">Date</th>
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary">Numéro</th>
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary max-w-[200px]">Description</th>
+                      <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-dark-text-secondary text-right w-24">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...workOrders].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()).map((wo, idx) => (
+                      <tr key={wo.id} className="border-b border-slate-100 dark:border-dark-border/50 hover:bg-slate-50 dark:hover:bg-dark-surface/50 transition-colors">
+                        <td className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-dark-text-primary">{idx + 1}</td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
+                            wo.type === "Ordre d'Arrêt" ? 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400' :
+                            'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                          }`}>
+                            {wo.type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-sm text-slate-600 dark:text-dark-text-secondary">{new Date(wo.date).toLocaleDateString('fr-FR')}</td>
+                        <td className="py-3 px-4 text-sm text-slate-600 dark:text-dark-text-secondary">{wo.orderNumber || '-'}</td>
+                        <td className="py-3 px-4 text-sm text-slate-600 dark:text-dark-text-secondary truncate max-w-[200px]">{wo.description || '-'}</td>
+                        <td className="py-3 px-4 text-right flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingWO(wo);
+                              setWoFormData({ type: wo.type, date: wo.date, orderNumber: wo.orderNumber || '', description: wo.description || '' });
+                              setWoError('');
+                              setShowWOModal(true);
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 dark:text-dark-text-placeholder dark:hover:text-blue-400 transition-colors"
+                          >
+                            <span className="text-xs font-semibold">Modifier</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteWO(wo)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 dark:text-dark-text-placeholder dark:hover:text-red-400 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {workOrders.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-dark-text-disabled text-sm">
+                          Aucun ordre de service enregistré.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
               <div className="space-y-1.5">
                 <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Délai d'exécution (jours) <span className="text-red-500">*</span></label>
                 <input 
@@ -624,7 +907,7 @@ export function NewProject() {
                 <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Date de fin prévue</label>
                 <input 
                   type="date" 
-                  value={endDate}
+                  value={computedEndDate}
                   disabled 
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-dark-input border-[1.5px] border-slate-200 dark:border-dark-border-input rounded-lg text-sm text-slate-500 dark:text-dark-text-disabled outline-none cursor-not-allowed" 
                 />
@@ -864,6 +1147,129 @@ export function NewProject() {
           </button>
         </div>
       </form>
+      {woToDelete && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-dark-surface rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
+            <div className="p-6">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-dark-text-primary mb-2">Delete Work Order</h3>
+              <p className="text-slate-500 dark:text-dark-text-disabled text-sm">
+                Are you sure you want to delete this Work Order?
+              </p>
+              {woDeleteError && (
+                <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-600 dark:text-red-400">
+                  {woDeleteError}
+                </div>
+              )}
+            </div>
+            <div className="bg-slate-50 dark:bg-dark-bg p-4 flex justify-end gap-3">
+              <button 
+                type="button"
+                onClick={() => {
+                  setWoToDelete(null);
+                  setWoDeleteError(null);
+                }}
+                className="px-4 py-2 border-[1.5px] border-slate-200 dark:border-dark-border text-slate-600 dark:text-dark-text-disabled font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-dark-surface transition-colors text-sm"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={confirmDeleteWO}
+                className="px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition-colors text-sm flex items-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showWOModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-dark-surface w-full max-w-md rounded-xl shadow-xl overflow-hidden flex flex-col">
+            <div className="p-4 border-b border-slate-200 dark:border-dark-border flex justify-between items-center">
+              <h3 className="font-bold text-slate-800 dark:text-dark-text-primary">
+                {editingWO ? "Modifier l'Ordre de Service" : "Ajouter un Ordre de Service"}
+              </h3>
+              <button type="button" onClick={() => setShowWOModal(false)} className="text-slate-500 hover:text-slate-700 dark:text-dark-text-disabled dark:hover:text-dark-text-secondary transition-colors">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4">
+              {woError && (
+                <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-medium rounded-lg border border-red-200 dark:border-red-800">
+                  {woError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Type <span className="text-red-500">*</span></label>
+                <select
+                  value={woFormData.type}
+                  onChange={(e) => setWoFormData(prev => ({ ...prev, type: e.target.value }))}
+                  className="w-full theme-input"
+                >
+                  <option value="Ordre d'Arrêt">Ordre d'Arrêt</option>
+                  <option value="Ordre de Reprise">Ordre de Reprise</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Date <span className="text-red-500">*</span></label>
+                <input
+                  type="date"
+                  value={woFormData.date}
+                  onChange={(e) => setWoFormData(prev => ({ ...prev, date: e.target.value }))}
+                  className="w-full theme-input"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Numéro d'Ordre</label>
+                <input
+                  type="text"
+                  value={woFormData.orderNumber}
+                  onChange={(e) => setWoFormData(prev => ({ ...prev, orderNumber: e.target.value }))}
+                  className="w-full theme-input"
+                  placeholder="Optionnel"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-slate-700 dark:text-dark-text-secondary">Description</label>
+                <textarea
+                  value={woFormData.description}
+                  onChange={(e) => setWoFormData(prev => ({ ...prev, description: e.target.value }))}
+                  className="w-full theme-input"
+                  rows={2}
+                  placeholder="Optionnel"
+                ></textarea>
+              </div>
+            </div>
+            <div className="p-4 border-t border-slate-200 dark:border-dark-border flex justify-end gap-3 bg-slate-50 dark:bg-dark-bg/50">
+              <button
+                type="button"
+                onClick={() => setShowWOModal(false)}
+                className="px-4 py-2 border-[1.5px] border-slate-200 dark:border-dark-border text-slate-600 dark:text-dark-text-disabled font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-dark-surface transition-colors"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveWO}
+                className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <MapPickerModal
+        isOpen={showMapModal}
+        onClose={() => setShowMapModal(false)}
+        initialCoordinates={formData.coordinates}
+        onConfirm={(coords) => {
+          setFormData(prev => ({ ...prev, coordinates: coords }));
+          setIsDirty(true);
+        }}
+      />
     </div>
   );
 }

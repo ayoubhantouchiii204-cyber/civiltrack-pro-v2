@@ -23,7 +23,8 @@ export function KPIDashboard({ data, onKpiClick }: { data: any, onKpiClick?: (id
     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
       {kpis.map((kpi, index) => (
         <Card 
-          key={index} 
+          key={index}
+          id={`kpi-${kpi.id}`}
           className=" border-[1.5px] border-slate-200 dark:border-dark-border cursor-pointer hover:border-blue-400 hover: transition-all"
           onClick={() => onKpiClick && onKpiClick(kpi.id)}
         >

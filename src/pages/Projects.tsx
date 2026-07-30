@@ -4,6 +4,8 @@ import { Card, CardContent } from '../components/ui/card';
 import { Progress } from '../components/ui/progress';
 import { Plus, Search, MapPin, Calendar, DollarSign, Pencil, Trash2, CheckCircle2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { MapPickerModal } from '../components/MapPickerModal';
+import { calculateRemainingDays } from '../utils/dateUtils';
 
 const defaultProjects = [
   {
@@ -41,11 +43,38 @@ const defaultProjects = [
   }
 ];
 
+const formatMonthYear = (dateString?: string, rawDate?: string) => {
+  const months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
+  
+  const formatDate = (d) => {
+    if (isNaN(d.getTime())) return null;
+    return `${months[d.getMonth()]} ${d.getFullYear()}`;
+  };
+
+  if (rawDate) {
+    const d = new Date(rawDate);
+    const formatted = formatDate(d);
+    if (formatted) return formatted;
+  }
+  if (!dateString) return '...';
+  const parts = dateString.split('/');
+  if (parts.length === 3) {
+    const d = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+    const formatted = formatDate(d);
+    if (formatted) return formatted;
+  }
+  const d = new Date(dateString);
+  const formatted = formatDate(d);
+  if (formatted) return formatted;
+  return dateString;
+};
+
 export function Projects() {
   const { t } = useSettings();
   const navigate = useNavigate();
   const [projects, setProjects] = useState<any[]>(defaultProjects);
   const [searchTerm, setSearchTerm] = useState('');
+  
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -182,9 +211,19 @@ export function Projects() {
               ) : (
                 <span className="text-slate-400 dark:text-dark-text-placeholder font-medium">Image non disponible</span>
               )}
-              <div className="absolute top-4 right-4 bg-white/90 dark:bg-dark-surface/90 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-semibold text-blue-700 dark:text-blue-400 ">
-                {project.status}
-              </div>
+              {(() => {
+                const { status } = calculateRemainingDays(project);
+                let badgeColor = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"; // default gray
+                if (status === 'Projet actif') badgeColor = "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400";
+                else if (status === 'Projet en arrêt') badgeColor = "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400";
+                else if (status === 'Projet hors délai') badgeColor = "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400";
+                
+                return (
+                  <div className={`absolute top-4 right-4 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-semibold ${badgeColor}`}>
+                    {status}
+                  </div>
+                );
+              })()}
             </div>
             <CardContent className="p-6">
               <h3 className="text-lg font-bold text-slate-900 dark:text-dark-text-primary leading-tight mb-1">{project.name}</h3>
@@ -200,14 +239,26 @@ export function Projects() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-100 dark:border-dark-border">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2 col-span-2 md:col-span-1">
                     <MapPin className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder mt-0.5" />
-                    <div>
+                    <div className="w-full">
                       <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Localisation</p>
-                      <p className="text-sm font-medium text-slate-900 dark:text-dark-text-primary">{project.location || 'N/A'}</p>
+                      {project.coordinates ? (
+                        <a 
+                          href={`https://www.google.com/maps?q=${project.coordinates.replace(' ', '')}`}
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-sm font-medium text-blue-600 dark:text-blue-500 hover:underline cursor-pointer"
+                        >
+                          {project.coordinates}
+                        </a>
+                      ) : (
+                        <p className="text-sm font-medium text-slate-900 dark:text-dark-text-primary">N/A</p>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2 col-span-2 md:col-span-1">
                     <DollarSign className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder mt-0.5" />
                     <div>
                       <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Budget</p>
@@ -217,8 +268,26 @@ export function Projects() {
                   <div className="flex items-start gap-2 col-span-2">
                     <Calendar className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder mt-0.5" />
                     <div>
-                      <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Fin prévue</p>
-                      <p className="text-sm font-medium text-slate-900 dark:text-dark-text-primary">{project.endDate || 'N/A'}</p>
+                      <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Dates du projet</p>
+                      <div className="text-sm font-medium text-slate-900 dark:text-dark-text-primary mt-1 space-y-1">
+                        <p><span className="text-slate-500 font-normal">OS:</span> {project.serviceOrderDate ? new Date(project.serviceOrderDate).toLocaleDateString('fr-FR') : (project.rawStartDate ? new Date(project.rawStartDate).toLocaleDateString('fr-FR') : 'N/A')}</p>
+                        {(() => {
+                           const { adjustedEndDate } = calculateRemainingDays(project);
+                           return adjustedEndDate ? <p><span className="text-slate-500 font-normal">Fin prévue:</span> {adjustedEndDate.toLocaleDateString('fr-FR')}</p> : null;
+                        })()}
+                      </div>
+                      {(() => {
+                        const { remainingDays: rd, status } = calculateRemainingDays(project);
+                        if (status === 'Projet non démarré') {
+                          return <p className="text-[11px] text-slate-600 dark:text-slate-400 font-bold mt-2 bg-slate-100 dark:bg-slate-800 inline-block px-1.5 py-0.5 rounded-sm">Projet non démarré</p>;
+                        }
+                        if (status === 'Projet hors délai') {
+                          return <p className="text-[11px] text-red-600 dark:text-red-400 font-bold mt-2 bg-red-50 dark:bg-red-900/30 inline-block px-1.5 py-0.5 rounded-sm">Projet hors délai</p>;
+                        }
+                        return (
+                          <p className="text-[11px] text-blue-600 dark:text-blue-400 font-bold mt-2 bg-blue-50 dark:bg-blue-900/30 inline-block px-1.5 py-0.5 rounded-sm">{rd} {rd === 1 ? 'jour restant' : 'jours restants'}</p>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

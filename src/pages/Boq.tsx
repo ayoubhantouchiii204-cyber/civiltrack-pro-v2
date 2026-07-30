@@ -82,8 +82,9 @@ export function Boq({ projectId }: { projectId?: number }) {
       const parsed = JSON.parse(savedProjects);
       setProjects(parsed);
       
-      if (projectId) {
-        const found = parsed.find((p: any) => String(p.id) === String(projectId));
+      const targetId = projectId || new URLSearchParams(window.location.search).get('projectId');
+      if (targetId) {
+        const found = parsed.find((p: any) => String(p.id) === String(targetId));
         if (found) {
           setSelectedProject(found);
           initData(found);
@@ -331,7 +332,7 @@ export function Boq({ projectId }: { projectId?: number }) {
               columns: colsToSave
             },
             planningTasks: currentTasks,
-            deletedBoqTasks: []
+            
           };
         }
         return p;

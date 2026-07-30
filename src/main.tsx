@@ -22,6 +22,13 @@ localStorage.setItem = function(key, value) {
              if (p.contractFile) delete p.contractFile.content;
              if (p.stakeholders) { p.stakeholders = p.stakeholders.map((s: any) => ({ ...s, logo: (s.logo && typeof s.logo === "string" && s.logo.length > 50000) ? null : s.logo })); }
              if (p.boqFile) delete p.boqFile.content;
+             if (p.dailyReports) {
+               p.dailyReports = p.dailyReports.map((r: any) => {
+                 if (r.photos) r.photos = r.photos.map((ph: any) => ({ ...ph, data: null }));
+                 if (r.documents) r.documents = r.documents.map((d: any) => ({ ...d, data: null }));
+                 return r;
+               });
+             }
              return p;
            });
            originalSetItem.call(this, key, JSON.stringify(data));

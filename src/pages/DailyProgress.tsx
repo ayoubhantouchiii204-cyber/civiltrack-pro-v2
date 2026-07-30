@@ -1,3 +1,5 @@
+import { triggerNotification } from '../hooks/useNotificationsData';
+import { useSearchParams } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -56,8 +58,9 @@ const syncProjectData = (project: any, newBoqData: any[]) => {
 
 export function DailyProgress() {
   const { t } = useSettings();
+  const [searchParams] = useSearchParams();
   const [projects, setProjects] = useState<any[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<number | string | null>(searchParams.get('projectId') || null);
   
   // Views: 'history', 'edit', 'view'
   const [currentView, setCurrentView] = useState<'history' | 'edit' | 'view'>('history');
@@ -116,6 +119,14 @@ export function DailyProgress() {
   }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
 
+  const requestedDate = searchParams.get('date');
+  
+  useEffect(() => {
+    if (searchParams.get('new') === 'true' && selectedProjectId) {
+       handleNewReport();
+    }
+  }, [searchParams.get('new')]);
+
   const handleNewReport = () => {
     if (!selectedProjectId) {
       setToastMessage("Veuillez sélectionner un projet d'abord.");
@@ -123,7 +134,7 @@ export function DailyProgress() {
       setTimeout(() => setShowToast(false), 3000);
       return;
     }
-    setEditingReport(null);
+    setEditingReport(requestedDate ? { date: requestedDate } : null);
     setCurrentView('edit');
   };
 
@@ -311,10 +322,10 @@ export function DailyProgress() {
                   <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center flex-shrink-0">
                     <Trash2 className="w-5 h-5 text-red-600 dark:text-red-500" />
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">Delete Daily Report</h3>
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">Supprimer le rapport journalier</h3>
                 </div>
                 <p className="text-slate-600 dark:text-dark-text-disabled mb-6">
-                  Are you sure you want to delete this Daily Report?
+                  Êtes-vous sûr de vouloir supprimer ce rapport journalier ? Les documents qui y sont attachés seront également supprimés de la bibliothèque des documents.
                 </p>
                 <div className="flex items-center justify-end gap-3">
                   <button 
@@ -543,7 +554,7 @@ function DailyReportForm({ project, projects, setProjects, existingReport, viewi
 
     // Update Daily Reports List
     let newDailyReports = [...(project.dailyReports || [])];
-    if (existingReport) {
+    if (existingReport && existingReport.id) {
       newDailyReports = newDailyReports.map(r => r.id === reportData.id ? reportData : r);
     } else {
       newDailyReports.push(reportData);
@@ -559,12 +570,33 @@ function DailyReportForm({ project, projects, setProjects, existingReport, viewi
     
     setProjects(updatedProjects);
     try { localStorage.setItem('civiltrack_projects', JSON.stringify(updatedProjects)); } catch(e) { console.error('Save failed:', e); alert('Erreur lors de la sauvegarde. Veuillez vérifier la taille des données.'); return; }
+    
+    // Trigger notification
+    const formattedDate = new Date(reportData.date).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    triggerNotification({
+        projectId: project.id,
+        projectName: project.name,
+        contractNumber: project.contractNumber || '',
+        category: 'DailySiteReports',
+        priority: 'Information',
+        icon: '📝',
+        title: 'Rapport journalier ajouté',
+        description: `Le rapport journalier du ${formattedDate} a été ajouté avec succès.`,
+        details: [],
+        date: new Date().toISOString(),
+        linkTo: `/app/progress?projectId=${project.id}`
+    });
+
     window.dispatchEvent(new Event('projectsUpdated'));
     
     setIsDirty(false);
     markSaved();
     
-    setToastMessage("Rapport enregistré avec succès et BOQ mis à jour.");
+    if (documents && documents.length > 0) {
+      setToastMessage("Rapport enregistré avec succès. Les documents ont été automatiquement ajoutés à la bibliothèque des documents.");
+    } else {
+      setToastMessage("Rapport enregistré avec succès et BOQ mis à jour.");
+    }
     setShowToast(true);
     setTimeout(() => {
       setShowToast(false);

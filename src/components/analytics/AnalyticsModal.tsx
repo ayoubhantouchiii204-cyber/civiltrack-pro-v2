@@ -303,7 +303,17 @@ export function AnalyticsModal({ isOpen, onClose, kpiId, data, projectName, peri
       let filterFn = (t: any) => true;
       if (kpiId === 'delayedTasks') {
          title = 'Tâches en Retard';
-         filterFn = (t: any) => (t.progress || 0) < 100 && new Date(t.endDate || t.end).getTime() < nowTime;
+         filterFn = (t: any) => {
+            const p = t.progress || 0;
+            const endDate = new Date(t.endDate || t.end).getTime();
+            let isDelayed = p < 100 && endDate < nowTime;
+            const proj = data?.targetProjects?.find((p: any) => p.id === t.projectId);
+            if (isDelayed && proj?.suspensionDate && !proj?.resumptionDate) {
+               const susTime = new Date(proj.suspensionDate).getTime();
+               if (endDate >= susTime) isDelayed = false;
+            }
+            return isDelayed;
+         };
       } else if (kpiId === 'completedTasks') {
          title = 'Tâches Terminées';
          filterFn = (t: any) => (t.progress || 0) === 100;

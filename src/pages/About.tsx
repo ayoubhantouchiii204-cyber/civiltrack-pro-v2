@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Logo } from '../components/Logo';
 import { BRANDING } from '../config/branding';
+import { DocumentationModal } from '../components/DocumentationModal';
 import {
   CheckCircle2,
   Info,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 
 export const About = () => {
+  const [isDocsOpen, setIsDocsOpen] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
 
@@ -92,6 +94,20 @@ export const About = () => {
           <div className="space-y-6 flex-1 flex flex-col justify-between">
             <div className="space-y-4">
               <InfoRow label="Developed & Published by" value={BRANDING.companyName} />
+              
+              <div className="my-4 flex justify-center">
+                <img 
+                  src="/assets/images/eagle306_logo.png" 
+                  alt="Eagle30.6 Software" 
+                  width={180}
+                  style={{ height: "auto" }}
+                  className="object-contain bg-transparent"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='60' viewBox='0 0 180 60'%3E%3Crect width='180' height='60' fill='transparent'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%2394a3b8'%3EEagle30.6 Software%3C/text%3E%3C/svg%3E";
+                  }}
+                />
+              </div>
             </div>
             <div className="p-5 bg-slate-50 dark:bg-[#252525] border-[1.5px] border-slate-100 dark:border-[#404040] rounded-xl transition-colors">
               <p className="text-slate-600 dark:text-dark-text-secondary leading-relaxed">
@@ -163,7 +179,7 @@ export const About = () => {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <SupportButton icon={<Globe className="w-5 h-5" />} label="Website" />
-          <SupportButton icon={<BookOpen className="w-5 h-5" />} label="Documentation" />
+          <SupportButton icon={<BookOpen className="w-5 h-5" />} label="Documentation" onClick={() => setIsDocsOpen(true)} />
           <SupportButton icon={<Headphones className="w-5 h-5" />} label="Contact Support" />
           <SupportButton icon={<Mail className="w-5 h-5" />} label="Email" />
         </div>
@@ -179,6 +195,7 @@ export const About = () => {
         </p>
       </div>
 
+      <DocumentationModal isOpen={isDocsOpen} onClose={() => setIsDocsOpen(false)} />
     </div>
   );
 };
@@ -213,8 +230,8 @@ const StatusCard = ({ label, status, icon, ok, neutral }: { label: string, statu
   );
 };
 
-const SupportButton = ({ icon, label }: { icon: React.ReactNode, label: string }) => (
-  <button className="flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-[#252525] border-[1.5px] border-slate-100 dark:border-[#404040] rounded-xl hover:border-blue-500 dark:hover:border-[#3B82F6] hover:bg-blue-50 dark:hover:bg-[#3B82F6]/5 text-slate-700 dark:text-dark-text-secondary hover:text-blue-600 dark:hover:text-blue-400 transition-all group shadow-sm hover:shadow-md dark:shadow-none">
+const SupportButton = ({ icon, label, onClick }: { icon: React.ReactNode, label: string, onClick?: () => void }) => (
+  <button onClick={onClick} className="flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-[#252525] border-[1.5px] border-slate-100 dark:border-[#404040] rounded-xl hover:border-blue-500 dark:hover:border-[#3B82F6] hover:bg-blue-50 dark:hover:bg-[#3B82F6]/5 text-slate-700 dark:text-dark-text-secondary hover:text-blue-600 dark:hover:text-blue-400 transition-all group shadow-sm hover:shadow-md dark:shadow-none">
     <div className="mb-3 text-slate-400 dark:text-dark-text-placeholder group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors">
       {icon}
     </div>

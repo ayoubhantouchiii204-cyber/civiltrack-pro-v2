@@ -1,0 +1,125 @@
+import re
+
+with open('src/utils/dateUtils.ts', 'r') as f:
+    content = f.read()
+
+# We'll just replace calculateRemainingDays using regex
+pattern = re.compile(r'export function calculateRemainingDays\(project: any\) \{.*?return \{\s*remainingDays,.*?\};\n\}', re.DOTALL)
+
+replacement = """export function calculateRemainingDays(project: any) {
+  if (!project) return { remainingDays: 0, elapsedDays: 0, isOverdue: false, hasStarted: false, overdueDays: 0, isSuspended: false, adjustedEndDate: null, suspensionDays: 0, status: 'Projet non démarré' };
+  
+  const osDateStr = project.rawStartDate || project.serviceOrderDate;
+  const durationStr = project.duration || project.durationDays || '0';
+  
+  if (!osDateStr) {
+    return { remainingDays: 0, elapsedDays: 0, isOverdue: false, hasStarted: false, overdueDays: 0, isSuspended: false, adjustedEndDate: null, suspensionDays: 0, status: 'Projet non démarré' };
+  }
+  
+  const osDate = new Date(osDateStr);
+  osDate.setHours(0, 0, 0, 0);
+  const duration = parseFloat(durationStr) || 0;
+  
+  if (isNaN(osDate.getTime()) || duration <= 0) {
+    return { remainingDays: 0, elapsedDays: 0, isOverdue: false, hasStarted: false, overdueDays: 0, isSuspended: false, adjustedEndDate: null, suspensionDays: 0, status: 'Projet non démarré' };
+  }
+  
+  const current = new Date();
+  current.setHours(0, 0, 0, 0);
+  
+  let totalSuspensionDays = 0;
+  let isSuspended = false;
+
+  // Use WorkOrders history if available
+  if (project.workOrders && Array.isArray(project.workOrders) && project.workOrders.length > 0) {
+    const sortedWOs = [...project.workOrders].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    let suspensionStart: number | null = null;
+    
+    for (const wo of sortedWOs) {
+      if (wo.type === "Ordre d'Arrêt") {
+        suspensionStart = new Date(wo.date).setHours(0, 0, 0, 0);
+        isSuspended = true;
+      } else if (wo.type === "Ordre de Reprise" && suspensionStart !== null) {
+        const resumptionDate = new Date(wo.date).setHours(0, 0, 0, 0);
+        totalSuspensionDays += Math.floor((resumptionDate - suspensionStart) / (1000 * 3600 * 24));
+        suspensionStart = null;
+        isSuspended = false;
+      }
+    }
+    
+    if (suspensionStart !== null) {
+      if (current.getTime() > suspensionStart) {
+        totalSuspensionDays += Math.floor((current.getTime() - suspensionStart) / (1000 * 3600 * 24));
+      }
+    }
+  } else {
+    // Fallback for old records with no workOrders but existing suspensionDate
+    const suspensionDateStr = project.suspensionDate;
+    const resumptionDateStr = project.resumptionDate;
+    
+    if (suspensionDateStr) {
+      const susDate = new Date(suspensionDateStr);
+      susDate.setHours(0, 0, 0, 0);
+      
+      if (resumptionDateStr) {
+        const resDate = new Date(resumptionDateStr);
+        resDate.setHours(0, 0, 0, 0);
+        if (resDate >= susDate) {
+          totalSuspensionDays = Math.floor((resDate.getTime() - susDate.getTime()) / (1000 * 3600 * 24));
+        }
+      } else {
+        if (current >= susDate) {
+          isSuspended = true;
+          totalSuspensionDays = Math.floor((current.getTime() - susDate.getTime()) / (1000 * 3600 * 24));
+        }
+      }
+    }
+  }
+  
+  const hasStarted = current >= osDate;
+  
+  const endDate = new Date(osDate);
+  endDate.setDate(endDate.getDate() + duration + totalSuspensionDays);
+  
+  let elapsedDays = 0;
+  if (hasStarted) {
+    elapsedDays = Math.floor((current.getTime() - osDate.getTime()) / (1000 * 3600 * 24));
+  }
+  
+  const consumedWorkingDays = elapsedDays - totalSuspensionDays;
+  const remainingDays = duration - consumedWorkingDays;
+  const isOutOfTime = remainingDays <= 0;
+  
+  let status = 'Projet non démarré';
+  if (!hasStarted) {
+    status = 'Projet non démarré';
+  } else if (isSuspended) {
+    status = 'Projet en arrêt';
+  } else if (isOutOfTime) {
+    status = 'Projet hors délai';
+  } else {
+    status = 'Projet actif';
+  }
+  
+  return { 
+    remainingDays: isOutOfTime ? 0 : remainingDays, 
+    elapsedDays, 
+    isOverdue: isOutOfTime, 
+    hasStarted, 
+    overdueDays: isOutOfTime ? Math.abs(remainingDays) : 0,
+    isSuspended,
+    adjustedEndDate: endDate,
+    suspensionDays: totalSuspensionDays,
+    status
+  };
+}"""
+
+if pattern.search(content):
+    content = pattern.sub(replacement, content)
+    print("utils updated with regex")
+else:
+    print("pattern not found")
+
+with open('src/utils/dateUtils.ts', 'w') as f:
+    f.write(content)
+

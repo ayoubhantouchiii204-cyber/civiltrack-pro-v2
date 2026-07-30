@@ -1,5 +1,7 @@
+import { calculateRemainingDays, syncOriginalDates } from "../utils/dateUtils";
+import { useSearchParams } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAutoSave } from '../contexts/AutoSaveContext';
 import { Card, CardContent } from '../components/ui/card';
 import { Progress as UIProgress } from '../components/ui/progress';
@@ -18,26 +20,61 @@ const parseNum = (val: any) => {
 };
 
 const sortAndRenumberTasks = (tasksList: AppTask[]): AppTask[] => {
-  return [...tasksList].sort((a, b) => {
+  const withProvisionalOrder = tasksList.map((t, i) => ({
+    ...t,
+    order: typeof t.order === 'number' ? t.order : i + 999999
+  }));
+
+  return withProvisionalOrder.sort((a, b) => {
     const aStart = new Date(a.startDate || 0).getTime() || 0;
     const bStart = new Date(b.startDate || 0).getTime() || 0;
     if (aStart !== bStart) return aStart - bStart;
 
-    const aEnd = new Date(a.endDate || 0).getTime() || 0;
-    const bEnd = new Date(b.endDate || 0).getTime() || 0;
-    if (aEnd !== bEnd) return aEnd - bEnd;
-
-    return (a.name || '').localeCompare(b.name || '');
+    return a.order - b.order;
   }).map((task, index) => ({
     ...task,
+    order: index + 1,
     displayNumber: index + 1
   }));
+};
+
+const OrderInput = ({ task, totalTasks, onOrderChange }: { task: AppTask, totalTasks: number, onOrderChange: (id: string, newOrder: number) => boolean }) => {
+  const [val, setVal] = React.useState<string | number>(task.order || task.displayNumber || '');
+  
+  React.useEffect(() => {
+    setVal(task.order || task.displayNumber || '');
+  }, [task.order, task.displayNumber]);
+
+  const handleCommit = () => {
+    const num = parseInt(String(val), 10);
+    if (!isNaN(num) && num > 0 && num !== (task.order || task.displayNumber)) {
+      const success = onOrderChange(task.id, num);
+      if (!success) {
+        setVal(task.order || task.displayNumber || '');
+      }
+    } else {
+      setVal(task.order || task.displayNumber || '');
+    }
+  };
+
+  return (
+    <input 
+      type="number"
+      min="1"
+      value={val}
+      onChange={e => setVal(e.target.value)}
+      onBlur={() => setVal(task.order || task.displayNumber || '')}
+      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCommit(); e.currentTarget.blur(); } }}
+      className="w-16 px-1 py-1 text-center text-sm border-[1.5px] border-slate-200 dark:border-dark-border rounded-md bg-white dark:bg-dark-surface focus:ring-2 focus:ring-blue-500 outline-none"
+    />
+  );
 };
 
 export interface AppTask {
   id: string;
   boqId?: string;
   displayNumber?: number;
+  order?: number;
   name: string;
   description: string;
   startDate: string;
@@ -49,21 +86,29 @@ export interface AppTask {
   responsible: string;
   priority: string;
   dependencies?: string[];
+  originalStartDate?: string;
+  originalEndDate?: string;
   contractQuantity?: number;
   executedQuantity?: number;
 }
 
 export function Planning({ projectId }: { projectId?: number }) {
   const { t } = useSettings();
+  const [searchParams] = useSearchParams();
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProject, setSelectedProject] = useState<any | null>(null);
   const [tasks, setTasks] = useState<AppTask[]>([]);
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showOrderWarningDialog, setShowOrderWarningDialog] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(ViewMode.Day);
-  const [showGantt, setShowGantt] = useState(false);
+  const [showGantt, setShowGantt] = useState(!!searchParams.get('taskId'));
   const [searchTerm, setSearchTerm] = useState('');
   
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [editingTask, setEditingTask] = useState<AppTask | null>(null);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(searchParams.get('taskId'));
   const [taskToDelete, setTaskToDelete] = useState<AppTask | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
@@ -72,6 +117,13 @@ export function Planning({ projectId }: { projectId?: number }) {
   const { registerAutoSave, markSaved } = useAutoSave();
   const [isDirty, setIsDirty] = useState(false);
   const [pendingTasks, setPendingTasks] = useState<any[]>([]);
+  const [filterMode, setFilterMode] = useState<string | null>(searchParams.get('filter'));
+  
+  useEffect(() => {
+    if (searchParams.get('filter')) {
+      setFilterMode(searchParams.get('filter'));
+    }
+  }, [searchParams]);
   
   // Load projects
   
@@ -85,7 +137,7 @@ export function Planning({ projectId }: { projectId?: number }) {
         
         // Use functional state update to access the latest selectedProject without adding it to dependencies
         setSelectedProject(currentSelected => {
-          const targetId = projectId || currentSelected?.id;
+          const targetId = projectId || searchParams.get('projectId') || currentSelected?.id;
           if (targetId) {
             const found = parsed.find((p: any) => String(p.id) === String(targetId));
             if (found) {
@@ -114,7 +166,7 @@ export function Planning({ projectId }: { projectId?: number }) {
     if (selectedProject) {
       syncBoqToPlanning(selectedProject, projects);
     }
-  }, [selectedProject?.boqFile, selectedProject?.id]); // depend on boqFile to re-sync when BOQ changes
+  }, [selectedProject?.boqFile, selectedProject?.id, JSON.stringify(selectedProject?.planningTasks)]); // depend on boqFile to re-sync when BOQ changes
 
 
 
@@ -142,7 +194,7 @@ export function Planning({ projectId }: { projectId?: number }) {
 
     // 2. Add or Update BOQ tasks
     boqData.forEach((boqItem: any) => {
-      
+      if (deletedBoqIds.includes(String(boqItem.id))) return;
       
       const qty = parseNum(boqItem.qty);
       const execQty = parseNum(boqItem.execQty);
@@ -201,11 +253,15 @@ export function Planning({ projectId }: { projectId?: number }) {
 
   const saveTasksToProject = (project: any, tasksToSave: AppTask[], allProjects: any[] = projects, deletedBoqIds?: string[]) => {
     markSaved();
+    
+    // Sync original dates before saving
+    const syncedTasks = tasksToSave.map(t => syncOriginalDates(t, project));
+    
     const updatedProjects = allProjects.map(p => {
       if (p.id === project.id) {
         return { 
           ...p, 
-          planningTasks: tasksToSave,
+          planningTasks: syncedTasks,
           ...(deletedBoqIds ? { deletedBoqTasks: deletedBoqIds } : {})
         };
       }
@@ -237,25 +293,110 @@ export function Planning({ projectId }: { projectId?: number }) {
   };
 
   
+  
+const handleDeleteSelectedTasks = () => {
+    if (selectedTaskIds.length === 0) return;
+    const initialLen = tasks.length;
+    
+    const tasksToRemove = tasks.filter(t => selectedTaskIds.includes(t.id));
+    const newBoqIdsToRemove = tasksToRemove.filter(t => t.boqId).map(t => t.boqId);
+    const newDeletedIds = [...(selectedProject.deletedBoqTasks || []), ...newBoqIdsToRemove];
+    
+    let remainingTasks = tasks.filter(t => !selectedTaskIds.includes(t.id));
+    remainingTasks = remainingTasks.map(t => ({
+      ...t,
+      dependencies: t.dependencies ? t.dependencies.filter(d => !selectedTaskIds.includes(d)) : []
+    }));
+    
+    const deletedCount = initialLen - remainingTasks.length;
+    
+    const sortedTasks = sortAndRenumberTasks(remainingTasks);
+    setTasks(sortedTasks);
+    
+    if (newBoqIdsToRemove.length > 0) {
+      saveTasksToProject(selectedProject, sortedTasks, projects, newDeletedIds);
+    } else {
+      saveTasksToProject(selectedProject, sortedTasks);
+    }
+    
+    setIsSelectionMode(false);
+    setSelectedTaskIds([]);
+    setShowDeleteConfirm(false);
+    
+    setToastMessage(`${deletedCount} tâche(s) supprimée(s) avec succès.`);
+    setShowToast(true);
+    setTimeout(() => setShowToast(false), 3000);
+  };
+
+
+  const handleOrderChange = (taskId: string, newOrder: number): boolean => {
+    const currentIndex = tasks.findIndex(t => t.id === taskId);
+    if (currentIndex === -1) return false;
+    
+    let targetOrder = newOrder;
+    if (targetOrder < 1) targetOrder = 1;
+    if (targetOrder > tasks.length) targetOrder = tasks.length;
+    
+    const currentOrder = tasks[currentIndex].order || (currentIndex + 1);
+    if (currentOrder === targetOrder) return false;
+
+    const updatedTasks = tasks.map((t, i) => {
+      let tOrder = typeof t.order === 'number' ? t.order : i + 1;
+      if (t.id === taskId) {
+        return { ...t, order: targetOrder };
+      }
+      if (tOrder === targetOrder) {
+        return { ...t, order: currentOrder };
+      }
+      return { ...t, order: tOrder };
+    });
+
+    const sortedByOrder = [...updatedTasks].sort((a, b) => (a.order || 0) - (b.order || 0));
+    let isValid = true;
+    for (let i = 0; i < sortedByOrder.length - 1; i++) {
+      const aStart = new Date(sortedByOrder[i].startDate || 0).getTime() || 0;
+      const bStart = new Date(sortedByOrder[i+1].startDate || 0).getTime() || 0;
+      if (aStart > bStart) {
+        isValid = false;
+        break;
+      }
+    }
+
+    if (!isValid) {
+      setShowOrderWarningDialog(true);
+      return false;
+    }
+
+    const sortedTasks = sortAndRenumberTasks(updatedTasks);
+    setTasks(sortedTasks);
+    saveTasksToProject(selectedProject, sortedTasks);
+    return true;
+  };
+
   const handleDeleteTask = (task: AppTask) => {
     setTaskToDelete(task);
   };
 
-  const confirmDeleteTask = () => {
+const confirmDeleteTask = () => {
     if (!taskToDelete) return;
     
+    let newTasks = tasks.filter(t => t.id !== taskToDelete.id);
+    newTasks = newTasks.map(t => ({
+      ...t,
+      dependencies: t.dependencies ? t.dependencies.filter(d => d !== taskToDelete.id) : []
+    }));
+    
+    const sortedTasks = sortAndRenumberTasks(newTasks);
+    
     if (taskToDelete.boqId) {
-      const newTasks = tasks.filter(t => t.id !== taskToDelete.id);
-      const sortedTasks = sortAndRenumberTasks(newTasks);
       const newDeletedIds = [...(selectedProject.deletedBoqTasks || []), taskToDelete.boqId];
       setTasks(sortedTasks);
       saveTasksToProject(selectedProject, sortedTasks, projects, newDeletedIds);
     } else {
-      const newTasks = tasks.filter(t => t.id !== taskToDelete.id);
-      const sortedTasks = sortAndRenumberTasks(newTasks);
       setTasks(sortedTasks);
       saveTasksToProject(selectedProject, sortedTasks);
     }
+    
     setTaskToDelete(null);
     setToastMessage('Tâche supprimée avec succès.');
     setShowToast(true);
@@ -267,7 +408,49 @@ export function Planning({ projectId }: { projectId?: number }) {
   const sortedAppTasks = sortAndRenumberTasks(tasks);
 
   // Convert to Gantt format using sorted list
-  const ganttTasks: GanttTask[] = sortedAppTasks.map(t => {
+    
+  const projectSuspensions = useMemo(() => {
+    let suspensions: { start: Date, end: Date, duration: number }[] = [];
+    if (selectedProject?.workOrders && Array.isArray(selectedProject.workOrders) && selectedProject.workOrders.length > 0) {
+      const sortedWOs = [...selectedProject.workOrders].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      let suspensionStart: Date | null = null;
+      
+      for (const wo of sortedWOs) {
+        if (wo.type === "Ordre d'Arrêt") {
+          suspensionStart = new Date(wo.date);
+          suspensionStart.setHours(0, 0, 0, 0);
+        } else if (wo.type === "Ordre de Reprise" && suspensionStart !== null) {
+          const resumptionDate = new Date(wo.date);
+          resumptionDate.setHours(0, 0, 0, 0);
+          const duration = Math.floor((resumptionDate.getTime() - suspensionStart.getTime()) / (1000 * 3600 * 24));
+          if (duration > 0) {
+            suspensions.push({ start: suspensionStart, end: resumptionDate, duration });
+          }
+          suspensionStart = null;
+        }
+      }
+      if (suspensionStart !== null) {
+         // Current suspension is ongoing
+         const now = new Date();
+         now.setHours(0,0,0,0);
+         // Project 30 days ahead for visual representation
+         const endDisp = new Date(now);
+         endDisp.setDate(now.getDate() + 30);
+         suspensions.push({ start: suspensionStart, end: endDisp, duration: Math.floor((endDisp.getTime() - suspensionStart.getTime()) / (1000 * 3600 * 24)) });
+      }
+    } else if (selectedProject?.suspensionDate) {
+        const susDate = new Date(selectedProject.suspensionDate);
+        susDate.setHours(0,0,0,0);
+        const resDate = selectedProject.resumptionDate ? new Date(selectedProject.resumptionDate) : new Date(new Date().setDate(new Date().getDate() + 30));
+        resDate.setHours(0,0,0,0);
+        if (resDate >= susDate) {
+          suspensions.push({ start: susDate, end: resDate, duration: Math.floor((resDate.getTime() - susDate.getTime()) / (1000 * 3600 * 24)) });
+        }
+    }
+    return suspensions;
+  }, [selectedProject]);
+
+  let ganttTasks: GanttTask[] = sortedAppTasks.map(t => {
     let start = new Date(t.startDate);
     if (isNaN(start.getTime())) start = new Date();
     let end = new Date(t.endDate);
@@ -275,6 +458,15 @@ export function Planning({ projectId }: { projectId?: number }) {
       end = new Date(start);
       end.setDate(start.getDate() + (t.duration || 1));
     }
+    
+    // Check if task has any suspension overlaps
+    const overlaps = projectSuspensions.some(sus => {
+      return (start <= sus.end && end >= sus.start);
+    });
+
+    const hasGradient = overlaps && t.progress < 100;
+    const baseColor = t.progress >= 100 ? '#22c55e' : '#3b82f6';
+
     return {
       id: t.id,
       name: t.displayNumber ? `${t.displayNumber} ${t.name}` : t.name,
@@ -285,11 +477,53 @@ export function Planning({ projectId }: { projectId?: number }) {
       type: 'task',
       isDisabled: false,
       styles: {
-        progressColor: t.progress >= 100 ? '#22c55e' : '#3b82f6',
-        progressSelectedColor: t.progress >= 100 ? '#16a34a' : '#2563eb',
+        progressColor: hasGradient ? `url(#prog-grad-${t.id})` : baseColor,
+        progressSelectedColor: hasGradient ? `url(#prog-grad-${t.id})` : (t.progress >= 100 ? '#16a34a' : '#2563eb'),
+        backgroundColor: hasGradient ? `url(#bg-grad-${t.id})` : '#cbd5e1',
+        backgroundSelectedColor: hasGradient ? `url(#bg-grad-${t.id})` : '#94a3b8',
       }
     };
   });
+
+  if (selectedProject?.suspensionDate) {
+    const susStart = new Date(selectedProject.suspensionDate);
+    const susEnd = selectedProject.resumptionDate ? new Date(selectedProject.resumptionDate) : new Date(); 
+    // If no resumption yet, we extend it to today, or maybe 30 days ahead so it shows clearly.
+    // If we extend it 30 days ahead, the user will see a large red block.
+    if (!selectedProject.resumptionDate) {
+      susEnd.setDate(susStart.getDate() + 30);
+    }
+    
+    // Check if we already have a task with id suspension_band
+    const existing = ganttTasks.find(t => t.id === 'suspension_band');
+    if (!existing) {
+        ganttTasks.unshift({
+          start: susStart,
+          end: susEnd,
+          name: "Ordre de Service d'Arrêt (Suspension)",
+          id: 'suspension_band',
+          type: 'project',
+          progress: 0,
+          isDisabled: true,
+          styles: { backgroundColor: 'rgba(239, 68, 68, 0.4)', progressColor: 'transparent', backgroundSelectedColor: 'rgba(239, 68, 68, 0.5)' }
+        });
+    }
+  }
+
+  // If ganttTasks is empty, provide a dummy to avoid crash
+  if (ganttTasks.length === 0) {
+    ganttTasks.push({
+      start: new Date(),
+      end: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      name: 'Aucune tâche',
+      id: 'dummy',
+      type: 'task',
+      progress: 0,
+      isDisabled: true,
+      styles: { backgroundColor: '#94a3b8', progressColor: '#cbd5e1' }
+    });
+  }
+
 
   if (!selectedProject && !projectId) {
     return (
@@ -337,10 +571,20 @@ export function Planning({ projectId }: { projectId?: number }) {
 
   if (!selectedProject) return null; // loading state if projectId passed but not yet found
 
-  const filteredTasks = sortedAppTasks.filter(t => 
+  let filteredTasks = sortedAppTasks.filter(t => 
     t.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
     (t.boqId && t.boqId.toLowerCase().includes(searchTerm.toLowerCase()))
   );
+  
+  if (filterMode === 'encours') {
+    filteredTasks = filteredTasks.filter(t => t.status === 'En cours' || (t.progress > 0 && t.progress < 100));
+  } else if (filterMode === 'enretard') {
+    filteredTasks = filteredTasks.filter(t => {
+      if (t.progress >= 100) return false;
+      const end = new Date(t.endDate || 0).getTime();
+      return end > 0 && end < new Date().getTime();
+    }).sort((a, b) => new Date(a.endDate || 0).getTime() - new Date(b.endDate || 0).getTime());
+  }
 
   // Stats
   const completedTasks = sortedAppTasks.filter(t => t.progress >= 100).length;
@@ -348,14 +592,68 @@ export function Planning({ projectId }: { projectId?: number }) {
   const delayedTasks = sortedAppTasks.filter(t => t.status === 'En retard').length;
   const avgProgress = sortedAppTasks.length > 0 ? sortedAppTasks.reduce((sum, t) => sum + t.progress, 0) / sortedAppTasks.length : 0;
   
-  const rawStart = selectedProject.rawStartDate ? new Date(selectedProject.rawStartDate) : new Date();
-  const rawDuration = parseFloat(selectedProject.duration) || 0;
-  const today = new Date();
-  const elapsedDays = Math.max(0, Math.floor((today.getTime() - rawStart.getTime()) / (1000 * 3600 * 24)));
-  const remainingDays = Math.max(0, rawDuration - elapsedDays);
+  const { remainingDays, elapsedDays, isOverdue, hasStarted, overdueDays, isSuspended, suspensionDays } = calculateRemainingDays(selectedProject);
 
   return (
     <div className="space-y-6 h-full flex flex-col">
+
+      <svg style={{ position: 'absolute', width: 0, height: 0 }} aria-hidden="true">
+        <defs>
+          {ganttTasks.map(t => {
+             if (t.progress >= 100) return null;
+             const overlaps = projectSuspensions.filter(sus => t.start <= sus.end && t.end >= sus.start);
+             if (overlaps.length === 0) return null;
+
+             const dur = t.end.getTime() - t.start.getTime();
+             if (dur <= 0) return null;
+             
+             let overlapsSorted = overlaps.map(sus => {
+                 return {
+                    start: Math.max(sus.start.getTime(), t.start.getTime()),
+                    end: Math.min(sus.end.getTime(), t.end.getTime())
+                 };
+             }).filter(o => o.start < o.end).sort((a,b) => a.start - b.start);
+             
+             if (overlapsSorted.length === 0) return null;
+
+             const renderStops = (workColor: string, pauseColor: string) => {
+                 let stops = [];
+                 let lastStop = 0;
+                 overlapsSorted.forEach((overlap, i) => {
+                    const startPct = ((overlap.start - t.start.getTime()) / dur) * 100;
+                    const endPct = ((overlap.end - t.start.getTime()) / dur) * 100;
+                    
+                    if (startPct > lastStop) {
+                      stops.push(<stop key={`w1-${i}`} offset={`${lastStop}%`} stopColor={workColor} />);
+                      stops.push(<stop key={`w2-${i}`} offset={`${startPct}%`} stopColor={workColor} />);
+                    }
+                    
+                    stops.push(<stop key={`p1-${i}`} offset={`${startPct}%`} stopColor={pauseColor} />);
+                    stops.push(<stop key={`p2-${i}`} offset={`${endPct}%`} stopColor={pauseColor} />);
+                    
+                    lastStop = endPct;
+                 });
+                 if (lastStop < 100) {
+                    stops.push(<stop key={`we1`} offset={`${lastStop}%`} stopColor={workColor} />);
+                    stops.push(<stop key={`we2`} offset={`100%`} stopColor={workColor} />);
+                 }
+                 return stops;
+             };
+
+             return (
+               <React.Fragment key={t.id}>
+                 <linearGradient id={`prog-grad-${t.id}`} x1="0" y1="0" x2="1" y2="0">
+                   {renderStops('#3b82f6', '#cbd5e1')}
+                 </linearGradient>
+                 <linearGradient id={`bg-grad-${t.id}`} x1="0" y1="0" x2="1" y2="0">
+                   {renderStops('#cbd5e1', '#f1f5f9')}
+                 </linearGradient>
+               </React.Fragment>
+             );
+          })}
+        </defs>
+      </svg>
+
       {/* Toast */}
       {showToast && (
         <div className="fixed top-4 right-4 z-50 bg-white dark:bg-dark-surface border border-green-200 dark:border-green-800 shadow-lg rounded-lg p-4 flex items-center gap-3 animate-in fade-in slide-in-from-top-4">
@@ -408,82 +706,164 @@ export function Planning({ projectId }: { projectId?: number }) {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4 shrink-0">
-        <Card className="col-span-2">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 shrink-0">
+        <Card>
           <CardContent className="p-4">
             <div className="flex justify-between items-start mb-2">
-              <p className="text-sm font-medium text-slate-500 dark:text-dark-text-disabled">Progrès Projet</p>
-              <CheckCircle2 className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">Jours Travaillés</p>
+              <Clock className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">{elapsedDays}j</h3>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex justify-between items-start mb-2">
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">Jours Suspendus</p>
+              <AlertTriangle className="w-4 h-4 text-orange-400" />
+            </div>
+            <h3 className="text-xl font-bold text-orange-600">{suspensionDays}j</h3>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex justify-between items-start mb-2">
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">Jours Restants</p>
+              <Calendar className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">
+              {!hasStarted ? <span className="text-slate-500 text-sm">Non démarré</span> : (isOverdue ? <span className="text-red-500">{overdueDays}j (retard)</span> : `${remainingDays}j`)}
+            </h3>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex justify-between items-start mb-2">
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">% Avancement</p>
+              <CheckCircle2 className="w-4 h-4 text-green-500" />
             </div>
             <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">{parseFloat(selectedProject.progress || 0).toFixed(2)} %</h3>
           </CardContent>
         </Card>
-        <Card className="col-span-2">
+        <Card>
           <CardContent className="p-4">
             <div className="flex justify-between items-start mb-2">
-              <p className="text-sm font-medium text-slate-500 dark:text-dark-text-disabled">Progrès Planning</p>
-              <Calendar className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">% Suspension</p>
+              <Filter className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">{avgProgress.toFixed(2)} %</h3>
+            <h3 className="text-xl font-bold text-orange-500">{elapsedDays + suspensionDays > 0 ? ((suspensionDays / (elapsedDays + suspensionDays)) * 100).toFixed(1) : '0.0'} %</h3>
           </CardContent>
         </Card>
-        <Card className="col-span-2">
+        <Card>
           <CardContent className="p-4">
             <div className="flex justify-between items-start mb-2">
-              <p className="text-sm font-medium text-slate-500 dark:text-dark-text-disabled">Tâches (Term/Rest)</p>
-              <CheckCircle2 className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
+              <p className="text-xs font-medium text-slate-500 dark:text-dark-text-disabled">Avanc. Journalier Moyen</p>
+              <LayoutList className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">{completedTasks} / {remainingTasks}</h3>
-          </CardContent>
-        </Card>
-        <Card className="col-span-2">
-          <CardContent className="p-4">
-            <div className="flex justify-between items-start mb-2">
-              <p className="text-sm font-medium text-slate-500 dark:text-dark-text-disabled">Durée (Écoulé/Rest)</p>
-              <Clock className="w-4 h-4 text-slate-400 dark:text-dark-text-placeholder" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">{elapsedDays}j / {remainingDays}j</h3>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-dark-text-primary">
+              {elapsedDays > 0 ? (parseFloat(selectedProject.progress || 0) / elapsedDays).toFixed(2) : '0.00'} %/j
+            </h3>
           </CardContent>
         </Card>
       </div>
 
       <Card className="flex-1 overflow-hidden flex flex-col border-slate-200 dark:border-dark-border ">
-        <div className="p-4 border-b border-slate-200 dark:border-dark-border bg-slate-50/50 dark:bg-dark-surface/50 flex flex-col sm:flex-row gap-4 justify-between items-center shrink-0">
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-dark-text-placeholder" />
-            <input 
-              type="text" 
-              placeholder="Rechercher une tâche..." 
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 theme-input"
-            />
-          </div>
-          <div className="flex items-center gap-4">
-            {showGantt && (
-              <select 
-                value={viewMode}
-                onChange={e => setViewMode(e.target.value as ViewMode)}
-                className="bg-white dark:bg-dark-surface border-[1.5px] border-slate-200 dark:border-dark-border rounded-lg text-sm px-3 py-1.5 outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value={ViewMode.Day}>Jour</option>
-                <option value={ViewMode.Week}>Semaine</option>
-                <option value={ViewMode.Month}>Mois</option>
-              </select>
-            )}
-            <div className="flex bg-slate-100 dark:bg-dark-surface p-1 rounded-lg">
-              <button 
-                onClick={() => setShowGantt(false)}
-                className={`px-3 py-1 rounded text-sm font-medium transition-colors ${!showGantt ? 'bg-white dark:bg-dark-surface  text-slate-800 dark:text-dark-text-secondary' : 'text-slate-500 dark:text-dark-text-disabled hover:text-slate-800 dark:text-slate-300 dark:hover:text-dark-text-secondary'}`}>
-                <LayoutList className="w-4 h-4 inline-block mr-1"/> Liste
-              </button>
-              <button 
-                onClick={() => setShowGantt(true)}
-                className={`px-3 py-1 rounded text-sm font-medium transition-colors ${showGantt ? 'bg-white dark:bg-dark-surface  text-slate-800 dark:text-dark-text-secondary' : 'text-slate-500 dark:text-dark-text-disabled hover:text-slate-800 dark:text-slate-300 dark:hover:text-dark-text-secondary'}`}>
-                <Calendar className="w-4 h-4 inline-block mr-1"/> Gantt
-              </button>
+        <div className="p-4 border-b border-slate-200 dark:border-dark-border bg-slate-50/50 dark:bg-dark-surface/50 flex flex-col sm:flex-row gap-4 justify-between items-center shrink-0 min-h-[72px]">
+          {!isSelectionMode ? (
+            <>
+              <div className="flex items-center gap-4 w-full sm:w-auto">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-dark-text-placeholder" />
+                  <input 
+                    type="text" 
+                    placeholder="Rechercher une tâche..." 
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2 theme-input"
+                  />
+                </div>
+                {filterMode && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-lg text-xs font-bold border border-blue-200 dark:border-blue-800/50">
+                    {filterMode === 'encours' ? `En cours (${filteredTasks.length})` : `En retard (${filteredTasks.length})`}
+                    <button onClick={() => { setFilterMode(null); }} className="ml-1 hover:text-blue-900 dark:hover:text-blue-300">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+                <button 
+                  onClick={() => { setIsSelectionMode(true); setShowGantt(false); }}
+                  className="bg-white dark:bg-dark-surface border-[1.5px] border-slate-200 dark:border-dark-border text-slate-700 dark:text-dark-text-secondary hover:bg-slate-50 dark:bg-slate-900/20 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Sélectionner</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-4">
+                {showGantt && (
+                  <select 
+                    value={viewMode}
+                    onChange={e => setViewMode(e.target.value as ViewMode)}
+                    className="bg-white dark:bg-dark-surface border-[1.5px] border-slate-200 dark:border-dark-border rounded-lg text-sm px-3 py-1.5 outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value={ViewMode.Day}>Jour</option>
+                    <option value={ViewMode.Week}>Semaine</option>
+                    <option value={ViewMode.Month}>Mois</option>
+                  </select>
+                )}
+                <div className="flex bg-slate-100 dark:bg-dark-surface p-1 rounded-lg">
+                  <button 
+                    onClick={() => setShowGantt(false)}
+                    className={`px-3 py-1 rounded text-sm font-medium transition-colors ${!showGantt ? 'bg-white dark:bg-dark-surface  text-slate-800 dark:text-dark-text-secondary' : 'text-slate-500 dark:text-dark-text-disabled hover:text-slate-800 dark:text-slate-300 dark:hover:text-dark-text-secondary'}`}>
+                    <LayoutList className="w-4 h-4 inline-block mr-1"/> Liste
+                  </button>
+                  <button 
+                    onClick={() => setShowGantt(true)}
+                    className={`px-3 py-1 rounded text-sm font-medium transition-colors ${showGantt ? 'bg-white dark:bg-dark-surface  text-slate-800 dark:text-dark-text-secondary' : 'text-slate-500 dark:text-dark-text-disabled hover:text-slate-800 dark:text-slate-300 dark:hover:text-dark-text-secondary'}`}>
+                    <Calendar className="w-4 h-4 inline-block mr-1"/> Gantt
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-center justify-between w-full gap-4">
+              <div className="flex items-center gap-6">
+                <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-dark-text-secondary cursor-pointer bg-white dark:bg-dark-surface border-[1.5px] border-slate-200 dark:border-dark-border px-3 py-1.5 rounded-lg">
+                  <input 
+                    type="checkbox" 
+                    checked={selectedTaskIds.length === filteredTasks.length && filteredTasks.length > 0} 
+                    onChange={e => {
+                      if (e.target.checked) {
+                        setSelectedTaskIds(filteredTasks.map(t => t.id));
+                      } else {
+                        setSelectedTaskIds([]);
+                      }
+                    }} 
+                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" 
+                  />
+                  Tout sélectionner
+                </label>
+                <span className="text-sm font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-3 py-1.5 rounded-lg">
+                  {selectedTaskIds.length} tâche{selectedTaskIds.length > 1 ? "s" : ""} sélectionnée{selectedTaskIds.length > 1 ? "s" : ""}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button 
+                  disabled={selectedTaskIds.length === 0}
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Supprimer la sélection
+                </button>
+                <button 
+                  onClick={() => { setIsSelectionMode(false); setSelectedTaskIds([]); }}
+                  className="bg-white dark:bg-dark-surface border-[1.5px] border-slate-200 dark:border-dark-border text-slate-700 dark:text-dark-text-secondary hover:bg-slate-50 dark:bg-slate-900/20 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  Annuler la sélection
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
         
         <div className="overflow-auto flex-1 bg-white dark:bg-dark-surface">
@@ -491,6 +871,8 @@ export function Planning({ projectId }: { projectId?: number }) {
             <table className="w-full text-sm text-left">
               <thead className="text-xs text-slate-500 dark:text-dark-text-disabled bg-slate-50 dark:bg-dark-bg uppercase sticky top-0 z-10 ">
                 <tr>
+                  {isSelectionMode && <th className="px-4 py-3 font-semibold w-12 text-center"></th>}
+                  <th className="px-4 py-3 font-semibold w-24 text-center">Ordre</th>
                   <th className="px-4 py-3 font-semibold">Tâche</th>
                   <th className="px-4 py-3 font-semibold">Réf. BOQ</th>
                   <th className="px-4 py-3 font-semibold">Début</th>
@@ -503,8 +885,27 @@ export function Planning({ projectId }: { projectId?: number }) {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-dark-border">
                 {filteredTasks.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50 dark:bg-slate-900/20 dark:hover:bg-dark-surface/50 transition-colors">
-                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-dark-text-primary">{row.displayNumber ? `${row.displayNumber} ${row.name}` : row.name}</td>
+                  <tr id={`task-row-${row.id}`} key={row.id} className={`hover:bg-slate-50 dark:bg-slate-900/20 dark:hover:bg-dark-surface/50 transition-colors ${selectedTaskIds.includes(row.id) ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''} ${highlightedTaskId === row.id ? 'bg-yellow-100/50 dark:bg-yellow-900/30 outline outline-2 outline-yellow-400' : ''}`}>
+                    {isSelectionMode && (
+                      <td className="px-4 py-3 text-center">
+                        <input 
+                          type="checkbox" 
+                          checked={selectedTaskIds.includes(row.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedTaskIds(prev => [...prev, row.id]);
+                            } else {
+                              setSelectedTaskIds(prev => prev.filter(id => id !== row.id));
+                            }
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </td>
+                    )}
+                    <td className="px-4 py-3 text-center">
+                      <OrderInput task={row} totalTasks={tasks.length} onOrderChange={handleOrderChange} />
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-dark-text-primary">{row.name}</td>
                     <td className="px-4 py-3 text-slate-500 dark:text-dark-text-disabled">{row.boqId || '-'}</td>
                     <td className="px-4 py-3 text-slate-700 dark:text-dark-text-secondary">{row.startDate}</td>
                     <td className="px-4 py-3 text-slate-700 dark:text-dark-text-secondary">{row.endDate}</td>
@@ -538,7 +939,7 @@ export function Planning({ projectId }: { projectId?: number }) {
                 ))}
                 {filteredTasks.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500 dark:text-dark-text-disabled">Aucune tâche trouvée.</td>
+                    <td colSpan={isSelectionMode ? 9 : 8} className="px-4 py-8 text-center text-slate-500 dark:text-dark-text-disabled">Aucune tâche trouvée.</td>
                   </tr>
                 )}
               </tbody>
@@ -665,6 +1066,41 @@ export function Planning({ projectId }: { projectId?: number }) {
               >
                 <Download className="w-4 h-4" />
                 PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-slate-900/50 dark:bg-dark-bg/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="theme-dialog w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-dark-border bg-red-50/50 dark:bg-red-900/20">
+              <h2 className="text-lg font-semibold text-red-600 dark:text-red-500 flex items-center gap-2">
+                <Trash2 className="w-5 h-5" />
+                Supprimer les tâches
+              </h2>
+              <button onClick={() => setShowDeleteConfirm(false)} className="text-slate-400 dark:text-dark-text-placeholder hover:text-slate-600 dark:text-slate-400 dark:hover:text-dark-text-secondary transition-colors">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="p-6">
+              <p className="text-slate-700 dark:text-dark-text-secondary text-lg">
+                {selectedTaskIds.length > 1 ? <>Êtes-vous sûr de vouloir supprimer définitivement les <strong>{selectedTaskIds.length}</strong> tâches sélectionnées ?</> : "Êtes-vous sûr de vouloir supprimer définitivement cette tâche ?"}
+              </p>
+            </div>
+            
+            <div className="p-4 border-t border-slate-200 dark:border-dark-border bg-slate-50 dark:bg-dark-surface flex justify-end gap-3">
+              <button 
+                onClick={() => setShowDeleteConfirm(false)} 
+                className="px-4 py-2 text-slate-600 dark:text-dark-text-disabled hover:bg-slate-200 dark:hover:bg-dark-border rounded-lg transition-colors font-medium">
+                Annuler
+              </button>
+              <button 
+                onClick={handleDeleteSelectedTasks} 
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-medium">
+                Supprimer
               </button>
             </div>
           </div>
@@ -816,6 +1252,94 @@ export function Planning({ projectId }: { projectId?: number }) {
                   </div>
                 </div>
 
+                {(() => {
+                  const tStart = new Date(editingTask.originalStartDate || editingTask.startDate);
+                  const tEnd = new Date(editingTask.endDate);
+                  
+                  const overlaps = projectSuspensions.filter(sus => tStart <= sus.end && tEnd >= sus.start);
+                  if (overlaps.length === 0) return null;
+                  
+                  let totalSuspended = 0;
+                  const executionHistory = [];
+                  
+                  let currentWorkStart = tStart;
+                  
+                  overlaps.sort((a,b) => a.start.getTime() - b.start.getTime()).forEach((sus, i) => {
+                     const overlapStart = new Date(Math.max(sus.start.getTime(), tStart.getTime()));
+                     const overlapEnd = new Date(Math.min(sus.end.getTime(), tEnd.getTime()));
+                     
+                     if (overlapStart < overlapEnd) {
+                        const dur = Math.ceil((overlapEnd.getTime() - overlapStart.getTime()) / (1000 * 3600 * 24));
+                        totalSuspended += dur;
+                        
+                        // Working segment before this suspension
+                        if (currentWorkStart < overlapStart) {
+                           executionHistory.push({
+                              type: 'work',
+                              start: new Date(currentWorkStart),
+                              end: new Date(overlapStart),
+                              days: Math.ceil((overlapStart.getTime() - currentWorkStart.getTime()) / (1000 * 3600 * 24))
+                           });
+                        }
+                        
+                        executionHistory.push({
+                           type: 'suspend',
+                           start: new Date(overlapStart),
+                           end: new Date(overlapEnd),
+                           days: dur
+                        });
+                        
+                        currentWorkStart = new Date(overlapEnd);
+                     }
+                  });
+                  
+                  if (currentWorkStart < tEnd) {
+                     executionHistory.push({
+                        type: 'work',
+                        start: new Date(currentWorkStart),
+                        end: new Date(tEnd),
+                        days: Math.ceil((tEnd.getTime() - currentWorkStart.getTime()) / (1000 * 3600 * 24))
+                     });
+                  }
+                  
+                  return (
+                    <div className="mt-6 border-t border-slate-200 dark:border-dark-border pt-4">
+                      <h3 className="text-sm font-semibold text-slate-800 dark:text-dark-text-primary mb-3 flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-blue-500" /> Historique d'exécution (Gantt)
+                      </h3>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+                        <div className="bg-slate-50 dark:bg-dark-surface p-2 rounded border border-slate-100 dark:border-dark-border">
+                          <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Début original</p>
+                          <p className="text-sm font-medium">{tStart.toLocaleDateString('fr-FR')}</p>
+                        </div>
+                        <div className="bg-slate-50 dark:bg-dark-surface p-2 rounded border border-slate-100 dark:border-dark-border">
+                          <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Fin ajustée</p>
+                          <p className="text-sm font-medium">{tEnd.toLocaleDateString('fr-FR')}</p>
+                        </div>
+                        <div className="bg-slate-50 dark:bg-dark-surface p-2 rounded border border-slate-100 dark:border-dark-border">
+                          <p className="text-xs text-slate-500 dark:text-dark-text-disabled">Jours suspendus</p>
+                          <p className="text-sm font-medium text-orange-600">{totalSuspended} j</p>
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-2 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 dark:before:via-dark-border before:to-transparent">
+                        {executionHistory.map((seg, idx) => (
+                          <div key={idx} className={`relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active`}>
+                            <div className="flex items-center justify-center w-5 h-5 rounded-full border-2 border-white dark:border-dark-surface bg-slate-200 dark:bg-dark-border shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2" style={{ backgroundColor: seg.type === 'work' ? '#3b82f6' : '#f97316' }}></div>
+                            <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] p-2 rounded shadow-sm border border-slate-200 dark:border-dark-border bg-white dark:bg-dark-surface">
+                               <div className="flex justify-between items-center mb-1">
+                                  <span className={`text-xs font-bold ${seg.type === 'work' ? 'text-blue-600' : 'text-orange-600'}`}>{seg.type === 'work' ? 'Travail' : 'Suspension'}</span>
+                                  <span className="text-xs font-medium text-slate-500">{seg.days} j</span>
+                               </div>
+                               <p className="text-xs text-slate-600 dark:text-dark-text-secondary">{seg.start.toLocaleDateString('fr-FR')} ➔ {seg.end.toLocaleDateString('fr-FR')}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-dark-text-secondary mb-1">Remarques</label>
                   <textarea 
@@ -866,13 +1390,13 @@ export function Planning({ projectId }: { projectId?: number }) {
             <div className="p-6">
               {taskToDelete.boqId ? (
                 <div className="space-y-3">
-                  <p className="text-slate-700 dark:text-dark-text-secondary"><strong>Êtes-vous sûr de vouloir supprimer cette tâche ?</strong></p>
+                  <p className="text-slate-700 dark:text-dark-text-secondary"><strong>Êtes-vous sûr de vouloir supprimer définitivement cette tâche ?</strong></p>
                   <p className="text-sm text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-900/30 p-3 rounded-lg border border-amber-200 dark:border-amber-800">
                     Cette tâche est liée au Bordereau des Prix (BOQ). Sa suppression la retirera uniquement du Planning. L'article BOQ restera inchangé.
                   </p>
                 </div>
               ) : (
-                <p className="text-slate-700 dark:text-dark-text-secondary">Voulez-vous vraiment supprimer cette tâche manuelle ? Cette action est irréversible.</p>
+                <p className="text-slate-700 dark:text-dark-text-secondary">Êtes-vous sûr de vouloir supprimer définitivement cette tâche ?</p>
               )}
             </div>
             
@@ -886,6 +1410,45 @@ export function Planning({ projectId }: { projectId?: number }) {
                 onClick={confirmDeleteTask} 
                 className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-medium">
                 Supprimer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Order Warning Dialog */}
+      {showOrderWarningDialog && (
+        <div className="fixed inset-0 bg-slate-900/50 dark:bg-dark-bg/80 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
+          <div className="theme-dialog w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-dark-border bg-amber-50/50 dark:bg-amber-900/20">
+              <h2 className="text-lg font-semibold text-amber-600 dark:text-amber-500 flex items-center gap-2">
+                Modification impossible
+              </h2>
+              <button onClick={() => setShowOrderWarningDialog(false)} className="text-slate-400 dark:text-dark-text-placeholder hover:text-slate-600 dark:text-slate-400 dark:hover:text-dark-text-secondary transition-colors">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="p-6">
+              <p className="text-slate-700 dark:text-dark-text-secondary text-base mb-4">
+                Impossible de modifier l'ordre des tâches.
+              </p>
+              <p className="text-slate-700 dark:text-dark-text-secondary text-sm mb-4">
+                La date de début de cette tâche est postérieure à celle des tâches qui la précèdent.
+              </p>
+              <p className="text-slate-700 dark:text-dark-text-secondary text-sm font-medium mb-4">
+                L'ordre des tâches doit toujours respecter l'ordre chronologique des dates de début.
+              </p>
+              <p className="text-slate-700 dark:text-dark-text-secondary text-sm">
+                Veuillez modifier la date de début avant de modifier l'ordre.
+              </p>
+            </div>
+            
+            <div className="p-4 border-t border-slate-200 dark:border-dark-border bg-slate-50 dark:bg-dark-surface flex justify-end gap-3">
+              <button 
+                onClick={() => setShowOrderWarningDialog(false)} 
+                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors font-medium">
+                Compris
               </button>
             </div>
           </div>

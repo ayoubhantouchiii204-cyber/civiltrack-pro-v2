@@ -18,7 +18,6 @@ import { Notifications } from './pages/Notifications';
 import { Stakeholders } from './pages/Stakeholders';
 import { Photos } from './pages/Photos';
 import { Files } from './pages/Files';
-import { AiAssistant } from './pages/AiAssistant';
 import { ProjectDetails } from './pages/ProjectDetails';
 import { Profile } from './pages/Profile';
 import { AutoSaveProvider } from './contexts/AutoSaveContext';
@@ -76,7 +75,6 @@ const router = createBrowserRouter([
       { path: "projects/edit/:id", element: <NewProject /> },
       { path: "projects/:id", element: <ProjectDetails /> },
       { path: "boq", element: <Boq /> },
-      { path: "ai", element: <AiAssistant /> },
       { path: "schedule", element: <Planning /> },
       { path: "progress", element: <DailyProgress /> },
       { path: "analytics", element: <Analysis /> },

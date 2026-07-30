@@ -1,3 +1,4 @@
+import { calculateRemainingDays } from "./dateUtils";
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { BRANDING } from '../config/branding';
@@ -85,6 +86,11 @@ export const generateProjectPDF = (initialProject: any, action: 'print' | 'downl
       ['Montant du marché', formatCurrency(contractAmount)],
       ["Date de l'ordre de service", noticeToProceed || 'Non définie'],
       ["Délai d'exécution", duration ? `${duration} jours` : 'Non défini'],
+      ["Avancement des délais", (() => {
+        const { remainingDays, isOverdue, hasStarted, overdueDays } = calculateRemainingDays(project);
+        if (!hasStarted) return `Projet non démarré`;
+        return isOverdue ? `Projet en retard (+${overdueDays} jours)` : `${remainingDays} jours restants`;
+      })()],
       ['Date de fin prévue', project.endDate || 'Non définie'],
       ['Statut du projet', project.status || 'Non défini']
     ],

@@ -1,5 +1,6 @@
 import { useSettings } from '../contexts/SettingsContext';
 import React, { useState, useEffect, useRef } from 'react';
+import { triggerNotification } from '../hooks/useNotificationsData';
 import { useAutoSave } from '../contexts/AutoSaveContext';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -7,8 +8,10 @@ import { Progress } from '../components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { UploadCloud, ArrowLeft, MapPin, Calendar, DollarSign, Building2, User, Phone, Mail, FileText, Download, Eye, Trash2, Upload, Plus, Pencil, CheckCircle2, Image as ImageIcon, Activity, FileSpreadsheet, Map, X, Save, Printer } from 'lucide-react';
 import { Boq } from './Boq';
+import { MapPickerModal } from '../components/MapPickerModal';
 import { Planning } from './Planning';
 import { generateProjectPDF } from '../utils/printProject';
+import { calculateRemainingDays } from '../utils/dateUtils';
 
 export function ProjectDetails() {
   const { t } = useSettings();
@@ -19,6 +22,7 @@ export function ProjectDetails() {
   const [activeTab, setActiveTab] = useState('general');
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [showMapModal, setShowMapModal] = useState(false);
   
   // State for Stakeholders modal
   const [showStakeholderModal, setShowStakeholderModal] = useState(false);
@@ -83,6 +87,22 @@ export function ProjectDetails() {
     setProjects(updatedProjects);
     setProject(updatedProject);
     try { localStorage.setItem('civiltrack_projects', JSON.stringify(updatedProjects)); } catch(e) { console.error('Save failed:', e); alert('Erreur lors de la sauvegarde. Veuillez vérifier la taille des fichiers.'); return; }
+    
+    // Trigger notification
+    triggerNotification({
+        projectId: updatedProject.id,
+        projectName: updatedProject.name,
+        contractNumber: updatedProject.contractNumber || '',
+        category: 'Planning',
+        priority: 'Information',
+        icon: '✏️',
+        title: 'Projet modifié',
+        description: `Le projet "${updatedProject.name}" a été modifié avec succès.`,
+        details: [],
+        date: new Date().toISOString(),
+        linkTo: `/app/projects/${updatedProject.id}`
+    });
+
     window.dispatchEvent(new Event('projectsUpdated'));
   };
 
@@ -204,7 +224,12 @@ export function ProjectDetails() {
           </div>
         </div>
       )}
-      
+      <MapPickerModal
+        isOpen={showMapModal}
+        onClose={() => setShowMapModal(false)}
+        initialCoordinates={project?.coordinates || undefined}
+        readOnly={true}
+      />
       {showToast && (
         <div className="fixed top-4 right-4 z-50 bg-white dark:bg-dark-surface border border-green-200 dark:border-green-800 shadow-lg rounded-lg p-4 flex items-center gap-3 animate-in fade-in slide-in-from-top-4">
           <CheckCircle2 className="w-5 h-5 text-green-500" />
@@ -343,11 +368,48 @@ export function ProjectDetails() {
                 <div>
                   <p className="text-sm text-slate-500 dark:text-dark-text-disabled mb-1">Délai d'exécution</p>
                   <p className="font-medium text-slate-900 dark:text-dark-text-primary">{project.duration ? `${project.duration} jours` : 'Non défini'}</p>
+                  {(() => {
+                    const { remainingDays: rd, isOverdue, hasStarted, overdueDays, isSuspended, suspensionDays } = calculateRemainingDays(project);
+                    if (!hasStarted) {
+                      return <p className="text-[11px] text-slate-600 dark:text-slate-400 font-bold mt-1 bg-slate-100 dark:bg-slate-800 inline-block px-1.5 py-0.5 rounded-sm">Projet non démarré</p>;
+                    }
+                    if (isSuspended) {
+                      return <p className="text-[11px] text-orange-600 dark:text-orange-400 font-bold mt-1 bg-orange-50 dark:bg-orange-900/30 inline-block px-1.5 py-0.5 rounded-sm">Projet suspendu ({suspensionDays}j)</p>;
+                    }
+                    if (isOverdue) {
+                      return <p className="text-[11px] text-red-600 dark:text-red-400 font-bold mt-1 bg-red-50 dark:bg-red-900/30 inline-block px-1.5 py-0.5 rounded-sm">Projet en retard (+{overdueDays} jours)</p>;
+                    }
+                    return (
+                      <p className="text-[11px] text-blue-600 dark:text-blue-400 font-bold mt-1 bg-blue-50 dark:bg-blue-900/30 inline-block px-1.5 py-0.5 rounded-sm">{rd} jours restants</p>
+                    );
+                  })()}
                 </div>
                 <div>
                   <p className="text-sm text-slate-500 dark:text-dark-text-disabled mb-1">Date d'achèvement prévue</p>
                   <p className="font-medium text-slate-900 dark:text-dark-text-primary">{project.endDate || 'Non défini'}</p>
                 </div>
+                {project.coordinates && (
+                  <div>
+                    <p className="text-sm text-slate-500 dark:text-dark-text-disabled mb-1">Coordonnées Géographiques</p>
+                    <p className="font-medium text-slate-900 dark:text-dark-text-primary mb-2">{project.coordinates}</p>
+                    <div className="flex gap-2">
+                      <button 
+                        onClick={() => setShowMapModal(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-dark-surface hover:bg-slate-200 dark:hover:bg-dark-border text-slate-700 dark:text-slate-300 rounded-md transition-colors"
+                      >
+                        <span>🗺</span> View on Map
+                      </button>
+                      <a 
+                        href={`https://www.google.com/maps?q=${project.coordinates.replace(' ', '')}`}
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-400 rounded-md transition-colors"
+                      >
+                        <MapPin className="w-3 h-3" /> Google Maps
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>

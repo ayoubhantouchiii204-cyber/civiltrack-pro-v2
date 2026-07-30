@@ -15,13 +15,45 @@ export function Analysis() {
   const [selectedProject, setSelectedProject] = useState<number | 'all'>('all');
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('month');
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [focusSection, setFocusSection] = useState<string | null>(null);
+
+  useEffect(() => {
+    const focus = new URLSearchParams(window.location.search).get('focus');
+    if (focus) {
+      setFocusSection(focus);
+      setTimeout(() => {
+        const kpiEl = document.getElementById(`kpi-${focus}Progress`);
+        const chartEl = document.getElementById('section-progress');
+        
+        if (kpiEl) {
+          kpiEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          kpiEl.classList.add('ring-4', 'ring-blue-500', 'ring-offset-2', 'ring-offset-white', 'dark:ring-offset-slate-900', 'transition-all', 'duration-1000');
+          setTimeout(() => {
+            kpiEl.classList.remove('ring-4', 'ring-blue-500', 'ring-offset-2', 'ring-offset-white', 'dark:ring-offset-slate-900');
+          }, 3000);
+          setActiveKpi(`${focus}Progress`);
+        }
+        
+        if (chartEl) {
+          chartEl.classList.add('ring-4', 'ring-blue-500', 'ring-offset-2', 'ring-offset-white', 'dark:ring-offset-slate-900', 'rounded-xl', 'transition-all', 'duration-1000');
+          setTimeout(() => {
+            chartEl.classList.remove('ring-4', 'ring-blue-500', 'ring-offset-2', 'ring-offset-white', 'dark:ring-offset-slate-900');
+          }, 3000);
+        }
+      }, 500);
+    }
+  }, []);
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
   
   const [projects, setProjects] = useState<any[]>([]);
 
   useEffect(() => {
     const raw = localStorage.getItem('civiltrack_projects');
-    if (raw) setProjects(JSON.parse(raw));
+    if (raw) {
+      setProjects(JSON.parse(raw));
+      const targetId = new URLSearchParams(window.location.search).get('projectId');
+      if (targetId) setSelectedProject(Number(targetId));
+    }
   }, []);
 
   const { data, isLoading } = useAnalyticsData(selectedProject, selectedPeriod);

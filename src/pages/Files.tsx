@@ -25,6 +25,9 @@ interface AppFile {
   isAuto: boolean;
   originModule?: string;
   dataUrl?: string;
+  reportId?: string;
+  reportDate?: string;
+  description?: string;
   history?: FileVersion[];
 }
 
@@ -84,6 +87,8 @@ export function Files() {
     if (rawFiles) {
       setManualFiles(JSON.parse(rawFiles));
     }
+    const targetId = new URLSearchParams(window.location.search).get('projectId');
+    if (targetId) setSelectedProjectId(targetId);
     
     const handleUpdate = () => fetchProjects();
     window.addEventListener('projectsUpdated', handleUpdate);
@@ -106,7 +111,7 @@ export function Files() {
       const pId = String(p.id);
       const pName = p.name || 'Projet Inconnu';
       
-      // Project documents (Manual but inside project)
+// Project documents (Manual but inside project)
       if (p.documents && Array.isArray(p.documents)) {
         p.documents.forEach((d: any) => { if (!d) return;
           combined.push({
@@ -128,6 +133,37 @@ export function Files() {
           });
         });
       }
+
+      // Daily Report documents
+      if (p.dailyReports && Array.isArray(p.dailyReports)) {
+        p.dailyReports.forEach((report: any) => {
+          if (report.documents && Array.isArray(report.documents)) {
+            report.documents.forEach((d: any) => {
+              if (!d) return;
+              combined.push({
+                id: `dr-doc-${report.id}-${d.id}`,
+                name: d.name || 'Document sans nom',
+                type: d.type || 'unknown',
+                folder: 'Divers',
+                category: 'Suivi Quotidien',
+                projectId: pId,
+                projectName: pName,
+                uploadDate: report.createdAt || new Date().toISOString(),
+                size: d.size || 0,
+                version: 1,
+                uploadedBy: report.preparedBy || 'Système',
+                isAuto: true,
+                originModule: 'DailyReport',
+                dataUrl: d.data,
+                // store reportId so we can delete it from the daily report
+                reportId: report.id,
+                reportDate: report.date,
+                description: report.observations || ''
+              });
+            });
+          }
+        });
+      }
     });
     
     // Sort by upload date desc
@@ -147,7 +183,9 @@ export function Files() {
       const lower = searchTerm.toLowerCase();
       result = result.filter(f => 
         (f as any).name.toLowerCase().includes(lower) || 
-        (f as any).type.toLowerCase().includes(lower)
+        (f as any).type.toLowerCase().includes(lower) ||
+        ((f as any).uploadedBy || '').toLowerCase().includes(lower) ||
+        new Date((f as any).uploadDate).toLocaleDateString('fr-FR').includes(lower)
       );
     }
     return result;
@@ -245,7 +283,7 @@ export function Files() {
   };
 
   const checkAutoAndWarn = (file: AppFile) => {
-    if (file.isAuto) {
+    if (file.isAuto && file.originModule !== 'DailyReport') {
       showToast(`Ce document est géré par son module d'origine (${file.originModule}). Opération impossible ici.`);
       return true;
     }
@@ -255,8 +293,31 @@ export function Files() {
   const handleDelete = (file: AppFile) => {
     if (checkAutoAndWarn(file)) return;
     if (window.confirm("Êtes-vous sûr de vouloir supprimer ce document ?")) {
-      const updated = manualFiles.filter(f => f.id !== file.id);
-      saveManualFiles(updated);
+      if (file.isAuto && file.originModule === 'DailyReport') {
+        const pId = (file as any).projectId;
+        const rId = (file as any).reportId;
+        const newProjects = projects.map(p => {
+          if (String(p.id) === String(pId)) {
+            const newReports = (p.dailyReports || []).map((r: any) => {
+              if (String(r.id) === String(rId)) {
+                // Determine the original document ID (we prefixed it with dr-doc-reportId-)
+                const prefix = `dr-doc-${r.id}-`;
+                const docId = file.id.startsWith(prefix) ? file.id.substring(prefix.length) : file.id;
+                return { ...r, documents: (r.documents || []).filter((d: any) => String(d.id) !== String(docId)) };
+              }
+              return r;
+            });
+            return { ...p, dailyReports: newReports };
+          }
+          return p;
+        });
+        setProjects(newProjects);
+        try { localStorage.setItem('civiltrack_projects', JSON.stringify(newProjects)); } catch(e) {}
+        window.dispatchEvent(new Event('projectsUpdated'));
+      } else {
+        const updated = manualFiles.filter(f => f.id !== file.id);
+        saveManualFiles(updated);
+      }
       showToast("Document supprimé.");
     }
   };
@@ -489,6 +550,20 @@ export function Files() {
                                 </div>
                                 <span>{formatSize(file.size)}</span>
                               </div>
+                              {file.reportDate && (
+                                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-dark-text-disabled mt-1">
+                                  <div className="flex items-center gap-1">
+                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                    <span title="Date du rapport">Rapport: {new Date(file.reportDate).toLocaleDateString('fr-FR')}</span>
+                                  </div>
+                                </div>
+                              )}
+                              {file.description && (
+                                <div className="text-xs text-slate-500 dark:text-dark-text-disabled mt-1 truncate" title={file.description}>
+                                  <FileText className="w-3.5 h-3.5 inline mr-1" />
+                                  {file.description}
+                                </div>
+                              )}
                               <div className="flex justify-between items-center">
                                 <button 
                                   onClick={() => {
@@ -526,7 +601,7 @@ export function Files() {
                                       </button>
                                       <div className="dropdown-menu hidden absolute right-0 bottom-full mb-1 w-48 bg-white dark:bg-dark-dialog border-[1.5px] border-slate-200 dark:border-dark-border rounded-lg shadow-xl py-1 z-10 print:hidden">
                                         <button onClick={() => { 
-                                          if (file.isAuto) {
+                                          if (file.isAuto && file.originModule !== "DailyReport") {
                                             showToast("Ce document est géré par le module Projets. Pour le modifier ou le remplacer, veuillez vous rendre sur la page Projets.");
                                           } else {
                                             setSelectedFile(file); setEditName(file.name); setShowRenameModal(true); 
@@ -535,7 +610,7 @@ export function Files() {
                                           <Edit2 className="w-3.5 h-3.5" /> Renommer
                                         </button>
                                         <button onClick={() => { 
-                                          if (file.isAuto) {
+                                          if (file.isAuto && file.originModule !== "DailyReport") {
                                             showToast("Ce document est géré par le module Projets. Pour le modifier ou le remplacer, veuillez vous rendre sur la page Projets.");
                                           } else {
                                             setSelectedFile(file); setTargetFolder(file.folder); setShowMoveModal(true); 
@@ -545,7 +620,7 @@ export function Files() {
                                         </button>
                                         <div className="h-px bg-slate-100 dark:bg-dark-surface my-1"></div>
                                         <button onClick={() => { 
-                                          if (file.isAuto) {
+                                          if (file.isAuto && file.originModule !== "DailyReport") {
                                             showToast("Ce document est géré par le module Projets. Pour le modifier ou le remplacer, veuillez vous rendre sur la page Projets.");
                                           } else {
                                             setFileToDelete(file); setShowDeleteModal(true); 
@@ -602,9 +677,32 @@ export function Files() {
               </button>
               <button
                 onClick={() => {
-                  const updated = manualFiles.filter(f => f.id !== fileToDelete.id);
-                  saveManualFiles(updated);
-                  showToast("Document supprimé avec succès.");
+                  if (fileToDelete.isAuto && fileToDelete.originModule === 'DailyReport') {
+                    const pId = (fileToDelete as any).projectId;
+                    const rId = (fileToDelete as any).reportId;
+                    const newProjects = projects.map(p => {
+                      if (String(p.id) === String(pId)) {
+                        const newReports = (p.dailyReports || []).map((r: any) => {
+                          if (String(r.id) === String(rId)) {
+                            const prefix = "dr-doc-" + r.id + "-";
+                            const docId = fileToDelete.id.startsWith(prefix) ? fileToDelete.id.substring(prefix.length) : fileToDelete.id;
+                            return { ...r, documents: (r.documents || []).filter((d: any) => String(d.id) !== String(docId)) };
+                          }
+                          return r;
+                        });
+                        return { ...p, dailyReports: newReports };
+                      }
+                      return p;
+                    });
+                    setProjects(newProjects);
+                    try { localStorage.setItem('civiltrack_projects', JSON.stringify(newProjects)); } catch(e) {}
+                    window.dispatchEvent(new Event('projectsUpdated'));
+                    showToast("Document supprimé du rapport journalier.");
+                  } else {
+                    const updated = manualFiles.filter(f => f.id !== fileToDelete.id);
+                    saveManualFiles(updated);
+                    showToast("Document supprimé avec succès.");
+                  }
                   setShowDeleteModal(false);
                   setFileToDelete(null);
                 }}

@@ -1,5 +1,6 @@
 import { useReactToPrint } from 'react-to-print';
 import React, { useRef, useEffect } from 'react';
+import { calculateRemainingDays } from '../../utils/dateUtils';
 import { BRANDING } from '../../config/branding';
 import { Logo } from '../Logo';
 import { Printer, Download, ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react';
@@ -411,6 +412,32 @@ export function ReportGeneratorView({ data, onBack, autoPrint = false }: { data:
                     </div>
                   ));
                 })()}
+                
+                <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-100 dark:border-dark-border col-span-2">
+                  <span className="font-semibold text-slate-500 dark:text-dark-text-disabled col-span-1">Ordre de Service</span>
+                  <span className="font-medium text-slate-900 dark:text-dark-text-primary col-span-2">{project.serviceOrderDate || project.rawStartDate ? new Date(project.serviceOrderDate || project.rawStartDate).toLocaleDateString('fr-FR') : 'Non défini'}</span>
+                </div>
+                {project.suspensionDate && (
+                  <div className="grid grid-cols-3 gap-2 col-span-2">
+                    <span className="font-semibold text-orange-500 dark:text-orange-400 col-span-1">Suspension</span>
+                    <span className="font-medium text-slate-900 dark:text-dark-text-primary col-span-2">{new Date(project.suspensionDate).toLocaleDateString('fr-FR')}</span>
+                  </div>
+                )}
+                {project.resumptionDate && (
+                  <div className="grid grid-cols-3 gap-2 col-span-2">
+                    <span className="font-semibold text-emerald-500 dark:text-emerald-400 col-span-1">Reprise</span>
+                    <span className="font-medium text-slate-900 dark:text-dark-text-primary col-span-2">{new Date(project.resumptionDate).toLocaleDateString('fr-FR')}</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-2 col-span-2">
+                  <span className="font-semibold text-slate-500 dark:text-dark-text-disabled col-span-1">Fin prévue</span>
+                  <span className="font-medium text-slate-900 dark:text-dark-text-primary col-span-2">
+                    {(() => {
+                       const { adjustedEndDate } = calculateRemainingDays(project);
+                       return adjustedEndDate ? adjustedEndDate.toLocaleDateString('fr-FR') : (project.endDate || 'Non définie');
+                    })()}
+                  </span>
+                </div>
               </div>
             </div>
           )}

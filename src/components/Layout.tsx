@@ -17,7 +17,6 @@ import {
   Camera, 
   Bell, 
   Users, 
-  Sparkles, 
   FolderOpen, 
   Settings,
   Info,
@@ -29,6 +28,7 @@ import { cn } from '../lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 
 import { UserAccountMenu } from './auth/UserAccountMenu';
+import { NotificationDropdown } from './NotificationDropdown';
 
 const getNavItems = (t: any) => [
   { name: t('nav.dashboard'), path: '/app/dashboard', icon: LayoutDashboard },
@@ -41,7 +41,6 @@ const getNavItems = (t: any) => [
   { name: t('nav.photos'), path: '/app/photos', icon: Camera },
   { name: t('nav.notifications'), path: '/app/notifications', icon: Bell },
   { name: t('nav.stakeholders'), path: '/app/stakeholders', icon: Users },
-  { name: t('nav.ai'), path: '/app/ai', icon: Sparkles },
   { name: t('nav.files'), path: '/app/files', icon: FolderOpen },
   { name: t('nav.settings'), path: '/app/settings', icon: Settings },
   { name: t('nav.about'), path: '/app/about', icon: Info },
@@ -49,8 +48,7 @@ const getNavItems = (t: any) => [
 
 export function Layout() {
   const { notifications } = useNotificationsData();
-  const unreadCount = notifications.filter(n => !n.isRead).length;
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+    const [sidebarOpen, setSidebarOpen] = useState(true);
   const location = useLocation();
   const { status, lastSavedAt } = useAutoSave();
   const { user, logout } = useAuth();
@@ -85,7 +83,6 @@ export function Layout() {
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1 scrollbar-hide">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isAi = item.path === '/ai';
             const isActive = location.pathname === item.path || (item.path === '/projects' && location.pathname.startsWith('/projects/'));
             return (
               <NavLink
@@ -97,12 +94,10 @@ export function Layout() {
                   isActive 
                     ? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 " 
                     : "text-slate-600 dark:text-dark-text-disabled hover:bg-slate-50 dark:bg-slate-900/20 dark:hover:bg-dark-surface/50 hover:text-slate-900 dark:hover:text-dark-text-primary",
-                  isAi && !isActive && "bg-gradient-to-r from-indigo-50 to-purple-50 text-indigo-700 dark:text-indigo-400 hover:from-indigo-100 hover:to-purple-100",
-                  isAi && isActive && "bg-gradient-to-r from-indigo-100 to-purple-100 text-indigo-800 dark:text-indigo-300 ",
                   !sidebarOpen && "justify-center px-0"
                 )}
               >
-                <Icon className={cn("w-5 h-5", isActive ? "text-blue-600 dark:text-blue-500" : "text-slate-400 dark:text-dark-text-placeholder", isAi && "text-indigo-500")} />
+                <Icon className={cn("w-5 h-5", isActive ? "text-blue-600 dark:text-blue-500" : "text-slate-400 dark:text-dark-text-placeholder")} />
                 {sidebarOpen && <span>{item.name}</span>}
               </NavLink>
             );
@@ -155,14 +150,7 @@ export function Layout() {
               {status === 'idle' && !lastSavedAt && <><div className="h-2 w-2 rounded-full bg-emerald-50 dark:bg-emerald-900/300 shadow-[0_0_8px_#10b981]"></div><span className="text-slate-600 dark:text-dark-text-disabled">En direct</span></>}
             </div>
             
-            <Link to="/app/notifications" className="relative p-2 text-slate-400 dark:text-dark-text-placeholder hover:text-slate-600 dark:text-slate-400 dark:hover:text-dark-text-secondary hover:bg-slate-100 dark:bg-slate-900/30 dark:hover:bg-dark-surface rounded-full transition-colors">
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-0 right-0 w-4 h-4 bg-red-50 dark:bg-red-900/300 rounded-full border-2 border-white flex items-center justify-center text-[9px] font-bold text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </Link>
+            <NotificationDropdown />
             
             <div className="h-8 w-px bg-slate-200 dark:bg-dark-border mx-2 hidden sm:block"></div>
             

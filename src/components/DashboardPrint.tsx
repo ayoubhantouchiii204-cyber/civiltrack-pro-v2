@@ -1,3 +1,4 @@
+import { calculateRemainingDays } from "../utils/dateUtils";
 import React, { forwardRef } from 'react';
 import { Logo } from './Logo';
 import { 
@@ -110,10 +111,19 @@ export const DashboardPrint = forwardRef<HTMLDivElement, DashboardPrintProps>(
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Délais</span>
               </div>
               <div className="mt-auto">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-slate-900">{remainingDays}</span>
-                  <span className="text-xs font-medium text-slate-500">Jours restants</span>
-                </div>
+                {(() => {
+                  const { remainingDays: rd, isOverdue, hasStarted, overdueDays, isSuspended, suspensionDays } = calculateRemainingDays(project);
+                  return (
+                    <div className="flex items-baseline gap-2">
+                      <span className={`text-2xl font-black ${isSuspended ? 'text-orange-600' : (isOverdue ? 'text-red-600' : (!hasStarted ? 'text-slate-600' : 'text-slate-900'))}`}>
+                        {isSuspended ? suspensionDays : (isOverdue ? overdueDays : (!hasStarted ? '-' : rd))}
+                      </span>
+                      <span className={`text-xs font-medium ${isSuspended ? 'text-orange-600' : (isOverdue ? 'text-red-600' : (!hasStarted ? 'text-slate-600' : 'text-slate-500'))}`}>
+                        {isSuspended ? 'Jours suspendu' : (isOverdue ? 'Jours de retard' : (!hasStarted ? 'Non démarré' : 'Jours restants'))}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <div className="text-xs font-bold text-orange-600 mt-2">{delayedTasks} tâches en retard</div>
               </div>
             </div>
